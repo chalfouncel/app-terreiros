@@ -39,6 +39,33 @@ let perfilMediumLogado = null;
 let configValoresGrau = {};
 let terreiroConfigMensalidade = {};
 const cobrancasMensalidadesPendentes = new Map();
+// Cada seleção pertence a uma competência (ano e mês), inclusive para familiares.
+function mesesMensalidadeNoAno(item, ano) {
+    return item.mesesPorAno?.[ano] || [];
+}
+function selecionarMesMensalidade(item, ano, mes, selecionado) {
+    if (!Number.isInteger(ano) || !Number.isInteger(mes) || mes < 1 || mes > 12) return;
+    item.mesesPorAno ||= {};
+    const meses = new Set(mesesMensalidadeNoAno(item, ano));
+    if (selecionado) meses.add(mes); else meses.delete(mes);
+    item.mesesPorAno[ano] = [...meses].sort((a,b) => a-b);
+}
+function detalhesCarrinhoMensalidade(carrinho) {
+    return carrinho.flatMap(item => Object.entries(item.mesesPorAno || {})
+        .sort(([a],[b]) => Number(a)-Number(b))
+        .filter(([,meses]) => meses.length > 0)
+        .map(([ano,meses]) => ({
+            medium_id: item.mediumId, medium_nome: item.mediumNome,
+            ano: Number(ano), meses: [...meses],
+            subtotal: Number((meses.length * item.valorUnitario).toFixed(2))
+        })));
+}
+function resumoMesesMensalidade(item) {
+    const nomes = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+    return detalhesCarrinhoMensalidade([item]).flatMap(d =>
+        d.meses.map(m => nomes[m-1] + '/' + d.ano)).join(', ');
+}
+
 let carrinhoMensalidadesState = []; 
 let valorPendenteParaPix = 0; 
 let familiaresAprovadosCache = [];
@@ -2028,7 +2055,7 @@ const { data: terreiros } = await supabaseClient
             isentoFixo: souDirigenteOuIsento,
             valorUnitario: souDirigenteOuIsento ? 0.00 : (configValoresGrau[perfilMediumLogado.grau] || 0.00),
             mesesPagosNoAno: [],
-            mesesSelecionados: []
+            mesesPorAno: {}
         }];
 
         if (btnFinalizarMensalidade) btnFinalizarMensalidade.classList.remove('hidden');
@@ -2146,7 +2173,7 @@ const { data: terreiros } = await supabaseClient
                 const jaPago = mesesPagos.includes(m);
                 const ehIsento = isentoPermanente || mesesIsentos.includes(m);
                 const estaPendente = mesesPendentesMap[itemCarrinho.mediumId]?.has(m);
-                const selecionado = itemCarrinho.mesesSelecionados.includes(m);
+                const selecionado = mesesMensalidadeNoAno(itemCarrinho, anoSelecionado).includes(m);
                 
                 if (jaPago) {
                     // MÊS PAGO (Verde)
@@ -2179,7 +2206,7 @@ const { data: terreiros } = await supabaseClient
                     gridMesesHtml += `
                         <label class="border rounded-lg p-2 text-center text-xs font-bold flex flex-col justify-between cursor-pointer transition select-none ${selecionado ? 'bg-tema-secundaria text-white border-tema-secundaria shadow-sm' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}">
                             <span>${nomesMeses[m]}</span>
-                            <input type="checkbox" value="${m}" data-carrinho-index="${indexCarrinho}" class="chk-mes-carrinho hidden" ${selecionado ? 'checked' : ''}>
+                            <input type="checkbox" value="${m}" data-ano="${anoSelecionado}" data-carrinho-index="${indexCarrinho}" class="chk-mes-carrinho hidden" ${selecionado ? 'checked' : ''}>
                             <span class="text-[9px] font-normal ${selecionado ? 'text-white/90' : 'text-gray-400'}">R$ ${itemCarrinho.valorUnitario.toFixed(2)}</span>
                         </label>
                     `;
@@ -2204,6 +2231,7 @@ const { data: terreiros } = await supabaseClient
                     <div class="grid grid-cols-4 gap-1.5 mt-2">
                         ${gridMesesHtml}
                     </div>
+                    ${resumoMesesMensalidade(itemCarrinho) ? `<p class="text-xs text-gray-600 mt-3"><strong>Selecionados:</strong> ${resumoMesesMensalidade(itemCarrinho)}</p>` : ''}
                 </div>
             `;
         });
@@ -2220,17 +2248,8 @@ const { data: terreiros } = await supabaseClient
             const indexCarrinho = parseInt(chk.getAttribute('data-carrinho-index'));
             const mesNum = parseInt(chk.value);
 
-            if (!carrinhoMensalidadesState[indexCarrinho].mesesSelecionados) {
-                carrinhoMensalidadesState[indexCarrinho].mesesSelecionados = [];
-            }
-
-            if (chk.checked) {
-                if (!carrinhoMensalidadesState[indexCarrinho].mesesSelecionados.includes(mesNum)) {
-                    carrinhoMensalidadesState[indexCarrinho].mesesSelecionados.push(mesNum);
-                }
-            } else {
-                carrinhoMensalidadesState[indexCarrinho].mesesSelecionados = carrinhoMensalidadesState[indexCarrinho].mesesSelecionados.filter(m => m !== mesNum);
-            }
+            const ano = Number(chk.getAttribute('data-ano'));
+            selecionarMesMensalidade(carrinhoMensalidadesState[indexCarrinho], ano, mesNum, chk.checked);
 
             atualizarCarrinhoRender(); 
         });
@@ -2246,7 +2265,7 @@ const { data: terreiros } = await supabaseClient
         let totalMesesSelecionados = 0;
 
         carrinhoMensalidadesState.forEach(item => {
-            const qtd = item.mesesSelecionados ? item.mesesSelecionados.length : 0;
+            const qtd = Object.values(item.mesesPorAno || {}).reduce((soma, meses) => soma + meses.length, 0);
             totalMesesSelecionados += qtd;
             totalGeral += qtd * item.valorUnitario;
         });
@@ -2347,7 +2366,7 @@ const { data: terreiros } = await supabaseClient
                     isentoFixo: false,
                     valorUnitario: valorGrau,
                     mesesPagosNoAno: [],
-                    mesesSelecionados: []
+                    mesesPorAno: {}
                 });
                 boxBuscaOutroMedium.classList.add('hidden');
                 await atualizarCarrinhoRender();
@@ -2449,7 +2468,7 @@ const { data: terreiros } = await supabaseClient
 
             try {
                 const arquivo = arquivoComprovanteMensalidade.files[0];
-                const anoRef = parseInt(selectAnoMensalidade.value);
+
                 const extensao = arquivo.name.split('.').pop() || 'png';
                 const fileName = `${idTerreiroGlobal}/comprovante_${perfilMediumLogado.id}_${Date.now()}.${extensao}`;
 
@@ -2477,22 +2496,8 @@ const { data: terreiros } = await supabaseClient
 
                 const { data: { publicUrl } } = supabaseClient.storage.from('comprovantes').getPublicUrl(fileName);
 
-                let valorTotalCalculado = 0;
-                const detalhesJson = [];
-
-                carrinhoMensalidadesState.forEach(item => {
-                    if (item.mesesSelecionados && item.mesesSelecionados.length > 0) {
-                        const subtotal = item.mesesSelecionados.length * item.valorUnitario;
-                        valorTotalCalculado += subtotal;
-                        detalhesJson.push({
-                            medium_id: item.mediumId,
-                            medium_nome: item.mediumNome,
-                            ano: anoRef,
-                            meses: item.mesesSelecionados,
-                            subtotal: subtotal
-                        });
-                    }
-                });
+                const detalhesJson = detalhesCarrinhoMensalidade(carrinhoMensalidadesState);
+                const valorTotalCalculado = detalhesJson.reduce((soma, item) => soma + item.subtotal, 0);
 
                 if (detalhesJson.length === 0) throw new Error("Nenhum mês selecionado.");
 
@@ -2629,22 +2634,7 @@ async function chamarEdgeFunctionAsaas(valorTotal, carrinhoArray, retomarComprov
             intervaloVerificacaoMensalidadeAsaas = null;
         }
 
-        const selectAno = document.getElementById('selectAnoMensalidade');
-        const anoRef = selectAno ? parseInt(selectAno.value) : new Date().getFullYear();
-
-        const detalhesArray = [];
-        carrinhoArray.forEach(item => {
-            if (item.mesesSelecionados && item.mesesSelecionados.length > 0) {
-                const subtotalItem = item.mesesSelecionados.length * item.valorUnitario;
-                detalhesArray.push({
-                    medium_id: item.mediumId,
-                    medium_nome: item.mediumNome,
-                    ano: anoRef,
-                    meses: item.mesesSelecionados,
-                    subtotal: subtotalItem
-                });
-            }
-        });
+        const detalhesArray = detalhesCarrinhoMensalidade(carrinhoArray);
 
         if (detalhesArray.length === 0) {
             throw new Error("Nenhum mês selecionado no carrinho.");
@@ -4599,7 +4589,7 @@ window.retomarMensalidadeAsaas = async (id) => {
     const comp = cobrancasMensalidadesPendentes.get(id);
     if (!comp || !Array.isArray(comp.detalhes_pagamento)) return;
     const itens = comp.detalhes_pagamento.map(d => ({mediumId:d.medium_id,mediumNome:d.medium_nome,
-        mesesSelecionados:d.meses,valorUnitario:Number(d.subtotal) / d.meses.length}));
+        mesesPorAno:{[d.ano]:[...d.meses]},valorUnitario:Number(d.subtotal) / d.meses.length}));
     const principal = comp.detalhes_pagamento.reduce((s,d) => s + Number(d.subtotal), 0);
     await chamarEdgeFunctionAsaas(principal,itens,id);
 };
