@@ -815,7 +815,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                             qual_plano_saude: planoTxt,
                             tipo_sanguineo: tipoSang,
                             comorbidades_alergias: comorbidades,
-                            data_entrada: data_entrada
+                            data_entrada: data_entrada,
+                            ...(data_entrada && (perfilAdminLogado?.is_master || perfilAdminLogado?.is_admin ||
+                                perfilAdminLogado?.perm_admin || perfilAdminLogado?.perm_financeiro)
+                                ? { entrada_confirmada_financeiro: data_entrada } : {})
                         })
                         .eq('id', id)
                         .eq('terreiro_id', idTerreiroGlobal);
