@@ -110,29 +110,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         
         if (p1 && p1.length > 0) {
             perfil = p1[0];
-        } else {
-            if (session.user.email) {
-                const possivelId = session.user.email.split('@')[0];
-                if (!isNaN(possivelId)) {
-                    const { data: p2 } = await supabaseClient.from('mediuns').select('*').eq('id', possivelId).limit(1);
-                    if (p2 && p2.length > 0) perfil = p2[0];
-                }
-            }
-            
-            if (!perfil && session.user.phone) {
-                const { data: p3 } = await supabaseClient.from('mediuns').select('*').eq('telefone', session.user.phone).limit(1);
-                if (p3 && p3.length > 0) perfil = p3[0];
-            }
-            
-            const localId = localStorage.getItem('medium_id');
-            if (!perfil && localId) {
-                const { data: p4 } = await supabaseClient.from('mediuns').select('*').eq('id', localId).limit(1);
-                if (p4 && p4.length > 0) perfil = p4[0];
-            }
-
-            if (perfil) {
-                await supabaseClient.from('mediuns').update({ auth_id: authId }).eq('id', perfil.id);
-            }
         }
 
         if (!perfil) {
@@ -144,8 +121,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         // Redirecionamento automático do Admin Master para Gestão da Plataforma (SaaS)
-        const emailLogado = (session.user.email || '').toLowerCase().trim();
-        if (!sessionStorage.getItem('forcarAppPresenca') && (emailLogado === 'chalfouncel@gmail.com' || emailLogado === 'chelfouncel@gmail.com' || perfil.is_master === true)) {
+        if (!sessionStorage.getItem('forcarAppPresenca') && perfil.is_master === true) {
             localStorage.removeItem('terreiroAtivoSaaS');
             window.location.replace('admin.html?secao=menuMaster');
             return;
