@@ -14,8 +14,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 1. Verifica sessão ativa ao abrir o login
     const { data: { session } } = await supabaseClient.auth.getSession();
     if (session) {
-        await rotearParaPainel(session.user.id);
-        return;
+        if (await rotearParaPainel(session.user.id)) return;
     }
 
     const inputs = formLogin ? Array.from(formLogin.querySelectorAll('input')).filter(i => i.type !== 'hidden' && i.type !== 'submit') : [];
@@ -158,13 +157,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     async function rotearParaPainel(authId, telefone = null) {
         try {
-            const { data: listaAuth } = await supabaseClient
+            const { data: listaAuth, error: erroPerfil } = await supabaseClient
                 .from('mediuns')
                 .select('id, cadastro_completo, senha_cadastrada, is_master, status_ativo')
                 .eq('auth_id', authId)
                 .order('status_ativo', { ascending: false })
                 .limit(1);
 
+            if (erroPerfil) throw erroPerfil;
             let perfil = (listaAuth && listaAuth.length > 0) ? listaAuth[0] : null;
 
             if (!perfil && telefone) {
@@ -177,7 +177,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 if (listaTel && listaTel.length > 0) {
                     perfil = listaTel[0];
-                    await supabaseClient.from('mediuns').update({ auth_id: authId }).eq('id', perfil.id);
+                    const vinculo = await supabaseClient.from('mediuns').update({ auth_id: authId }).eq('id', perfil.id).is('auth_id', null).select('id').single();
+                    if (vinculo.error || !vinculo.data) throw new Error('Vínculo não confirmado.');
                 }
             }
 
@@ -189,11 +190,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 } else {
                     window.location.replace('cadastro.html');
                 }
-            } else {
-                window.location.replace('admin.html');
+                return true;
             }
+            throw new Error('Ficha não localizada.');
         } catch(e) {
-            window.location.replace('cadastro.html');
+            await supabaseClient.auth.signOut({scope:'local'});
+            localStorage.removeItem('medium_id');
+            exibirErro('Não foi possível confirmar sua ficha. Entre novamente ou procure a direção.');
+            return false;
         }
     }
 });
