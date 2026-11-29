@@ -44,32 +44,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         dadosMedium = medium;
         modoApenasResetSenha = (medium.cadastro_completo === true && medium.senha_cadastrada === false);
 
-        // Carrega graus e funções personalizados do terreiro
-        if (medium.terreiro_id) {
-            const { data: terreiro } = await supabaseClient
-                .from('terreiros')
-                .select('lista_graus, lista_funcoes')
-                .eq('id', medium.terreiro_id)
-                .single();
-
-            const graus = (terreiro && terreiro.lista_graus && terreiro.lista_graus.length > 0)
-                ? terreiro.lista_graus
-                : ['I', 'IJ', 'B', 'BJ', 'T', 'TJ', 'SCT', 'Escola de CT', 'CT', 'SCCT', 'Escola de CCT', 'CCT', 'Dirigente', 'Outros'];
-
-            const funcoes = (terreiro && terreiro.lista_funcoes && terreiro.lista_funcoes.length > 0)
-                ? terreiro.lista_funcoes
-                : ['MG', 'MGA', 'MC', 'MCA', 'MD', 'MDA', 'CC', 'CAC', 'Cantina', 'Dirigente'];
-
-            const selGrau = document.getElementById('cadGrau');
-            const selFuncao = document.getElementById('cadFuncao');
-
-            if (selGrau) {
-                selGrau.innerHTML = ['-', ...graus].map(g => `<option value="${g === '-' ? '' : g}" ${g === medium.grau ? 'selected' : ''}>${g}</option>`).join('');
-            }
-            if (selFuncao) {
-                selFuncao.innerHTML = ['-', ...funcoes].map(f => `<option value="${f === '-' ? '' : f}" ${f === medium.funcao ? 'selected' : ''}>${f}</option>`).join('');
-            }
-        }
 
         const inputNomeEl = document.getElementById('cadNomeCompleto') || document.getElementById('nomeCompleto');
         if (inputNomeEl) inputNomeEl.value = medium.nome_completo || '';
@@ -80,7 +54,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Se for apenas Reset de Senha de um médium já cadastrado, oculta os campos cadastrais e foca direto na Nova Senha
         if (modoApenasResetSenha) {
-            ['cadNomeCompleto', 'nomeCompleto', 'cadNomeSocial', 'cadGrau', 'cadFuncao', 'cadPalavra', 'cadNascimento', 'cadTelefone'].forEach(idCampo => {
+            ['cadNomeCompleto', 'nomeCompleto', 'cadNomeSocial', 'cadPalavra', 'cadNascimento', 'cadTelefone'].forEach(idCampo => {
                 const el = document.getElementById(idCampo);
                 if (el) {
                     el.removeAttribute('required');
@@ -182,8 +156,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             // =================================================================
             const valNomeCompleto = (document.getElementById('cadNomeCompleto') || document.getElementById('nomeCompleto'))?.value.trim() || dadosMedium.nome_completo;
             const valNomeSocial = document.getElementById('cadNomeSocial').value.trim();
-            const valGrau = document.getElementById('cadGrau').value;
-            const valFuncao = document.getElementById('cadFuncao').value;
             const valNasc = document.getElementById('cadNascimento').value;
             const valPalavra = document.getElementById('cadPalavra').value.trim().toUpperCase();
             const valTelBruto = document.getElementById('cadTelefone').value;
@@ -240,8 +212,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                     nome_social: valNomeSocial,
                     telefone: telefoneLimpo,
                     data_nascimento: valNasc,
-                    grau: valGrau,
-                    funcao: valFuncao,
                     palavra: valPalavra,
                     senha_cadastrada: true,
                     cadastro_completo: true,
