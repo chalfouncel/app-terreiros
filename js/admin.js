@@ -216,13 +216,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             .eq('auth_id', session.user.id)
             .single();
 
-        if (erroPerfil) throw erroPerfil;
+        if (erroPerfil || !perfil || perfil.status_ativo === false) return w.location.replace('index.html');
         perfilAdminLogado = perfil;
 
         const temAcessoPainel = perfil.is_admin || perfil.perm_visao_geral || perfil.perm_quadro_mediuns || perfil.perm_guias || perfil.perm_agenda || perfil.perm_grau || perfil.perm_financeiro || perfil.perm_doacoes || perfil.perm_cantina || perfil.perm_admin || perfil.perm_ata || perfil.perm_ia || perfil.perm_escalas || perfil.is_master;
 
         if (!temAcessoPainel) {
-            alert('Acesso negado. Você não possui permissão para acessar o Painel de Gestão.');
             return w.location.replace('presenca.html');
         }
         
@@ -343,6 +342,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
 
+        document.documentElement.removeAttribute('data-aguardando-perfil');
         if (idTerreiroGlobal) {
             const { data: listaBase } = await supabaseClient
                 .from('mediuns')
