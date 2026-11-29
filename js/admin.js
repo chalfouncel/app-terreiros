@@ -5070,10 +5070,13 @@ window.fecharModalEditarMedium = () => {
 };
 
 window.excluirMedium = async (id, nome) => {
-    if(!confirm(`ATENÇÃO: Deseja excluir DEFINITIVAMENTE o médium ${nome}?`)) return;
-    const { error } = await supabaseClient.from('mediuns').delete().eq('id', id).eq('terreiro_id', idTerreiroGlobal);
-    if (error) alert('Erro ao excluir: ' + error.message);
-    else { alert('Médium excluído!'); document.getElementById('menuQuadroMediuns')?.click(); }
+    if (!confirm(`Excluir definitivamente a ficha de ${nome}? Se for a última ficha vinculada ao login de WhatsApp, o acesso também será removido.`)) return;
+    const { data, error } = await supabaseClient.from('mediuns').delete()
+        .eq('id', id).eq('terreiro_id', idTerreiroGlobal).select('id');
+    if (error) return alert('Exclusão não concluída: ' + error.message);
+    if (!data?.length) return alert('Nenhuma ficha foi excluída. Atualize a lista e confira sua permissão.');
+    alert('Ficha excluída.');
+    document.getElementById('menuQuadroMediuns')?.click();
 };
 
 window.alternarStatusAtivoMedium = async (id, statusAtual) => {
