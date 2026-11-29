@@ -37,6 +37,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Só redireciona para presença se o cadastro estiver completo E a senha já estiver cadastrada
         if (medium.cadastro_completo && medium.senha_cadastrada !== false) {
+            const { data: { session } } = await supabaseClient.auth.getSession();
+            if (!session || session.user.id !== medium.auth_id) {
+                if (session) await supabaseClient.auth.signOut({scope:'local'});
+                window.location.replace('index.html');
+                return;
+            }
             window.location.replace('presenca.html');
             return;
         }
@@ -112,12 +118,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                     // Garante que está autenticado na sessão antes de trocar a senha
                     const { data: { session } } = await supabaseClient.auth.getSession();
-                    if (!session) {
-                        const { error: errSign } = await supabaseClient.auth.signInWithPassword({
+                    if (!session || session.user.id !== dadosMedium.auth_id || session.user.email !== emailAuth) {
+                        const { data: entrada, error: errSign } = await supabaseClient.auth.signInWithPassword({
                             email: emailAuth,
                             password: '123456'
                         });
-                        if (errSign) throw new Error("Sessão expirada. Volte ao login e entre com 123456.");
+                        if (errSign || !entrada.user || entrada.user.id !== dadosMedium.auth_id) throw new Error("Sessão expirada. Volte ao login e entre com 123456.");
                     }
 
                     // Atualiza a senha diretamente no mesmo usuário do Supabase Auth
@@ -199,12 +205,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                             throw new Error("Erro na criação do acesso: " + errAuth.message);
                         }
                     } else {
+                        if (!authData.session || authData.session.user.id !== authData.user?.id) throw new Error('Confirme o acesso à sua conta antes de concluir a ficha.');
                         novoAuthId = authData.user.id;
                     }
                 } else {
                     // Caso já possua auth_id mas estava em 1º acesso com senha 123456
-                    await supabaseClient.auth.signInWithPassword({ email: emailAuth, password: '123456' });
-                    await supabaseClient.auth.updateUser({ password: valNovaSenha });
+                    const entrada = await supabaseClient.auth.signInWithPassword({ email: emailAuth, password: '123456' });
+                    if (entrada.error || entrada.data.user?.id !== novoAuthId) throw new Error('Não foi possível confirmar a conta da ficha.');
+                    const troca = await supabaseClient.auth.updateUser({ password: valNovaSenha });
+                    if (troca.error) throw troca.error;
                 }
 
                 const updateData = {
@@ -218,7 +227,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     auth_id: novoAuthId
                 };
 
-                const { error: errBd } = await supabaseClient.from('mediuns').update(updateData).eq('id', dadosMedium.id);
+                const { error: errBd } = await supabaseClient.from('mediuns').update(updateData).eq('id', dadosMedium.id).select('id').single();
 
                 if (errBd) {
                     if (errBd.message.includes('unique constraint')) {
@@ -232,7 +241,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     password: valNovaSenha
                 });
                 
-                if (loginAutomatico.error) throw loginAutomatico.error;
+                if (loginAutomatico.error || loginAutomatico.data.user?.id !== novoAuthId) throw new Error('Não foi possível confirmar o acesso da ficha.');
 
                 localStorage.setItem('telefone_acesso', telefoneLimpo);
 
