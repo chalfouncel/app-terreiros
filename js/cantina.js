@@ -1,3 +1,4 @@
+const FUSO_BRASILIA = 'America/Sao_Paulo';
 // =========================================================================
 // MÓDULO CANTINA: PADRÃO ADMIN + PERMISSÃO DO QUADRO DE MÉDIUNS (perm_cantina)
 // =========================================================================
@@ -54,7 +55,7 @@ function comprimirImagemCantina(file, maxWidth = 1200, maxHeight = 1200, quality
 document.addEventListener('DOMContentLoaded', async () => {
     const dataOpcoes = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
     const elDataHoje = document.getElementById('dataHoje');
-    if (elDataHoje) elDataHoje.textContent = new Date().toLocaleDateString('pt-BR', dataOpcoes);
+    if (elDataHoje) elDataHoje.textContent = new Date().toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA, ...dataOpcoes});
 
     const { data: { session } } = await dbCantina.auth.getSession();
     if (!session) return window.location.replace('index.html');
@@ -268,9 +269,7 @@ function renderizarListaFiltradaCantina() {
         const valor = parseFloat(t.valor) || 0;
         const valFmt = valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
         const ehEntrada = t.tipo === 'entrada';
-        const dataFmt = new Date(t.created_at).toLocaleString('pt-BR', {
-            day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit'
-        });
+        const dataFmt = new Date(t.created_at).toLocaleString('pt-BR', {timeZone: FUSO_BRASILIA, day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit'});
 
         let bolinhaStatus = '🟢';
         let corValor = ehEntrada ? 'text-green-600' : 'text-red-600';
