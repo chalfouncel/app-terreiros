@@ -1,3 +1,12 @@
+function grauIsentoMensalidade(grau) {
+    return ['IJ', 'BJ', 'TJ'].includes(String(grau || '').trim().toUpperCase());
+}
+function periodoIsentoPorGrau(ficha, ano, mes) {
+    if (grauIsentoMensalidade(ficha?.grau)) return true;
+    const competencia = ano + '-' + String(mes).padStart(2, '0') + '-01';
+    return (ficha?.isencoes_grau_historico || []).some(([inicio, fim]) =>
+        competencia >= inicio && competencia < fim);
+}
 const w = window;
 let idTerreiroGlobal = null; 
 let mediunsGrauCache = []; 
@@ -28,18 +37,18 @@ window.executarRotinasAutomaticasMediuns = async function() {
         // 1. INATIVAÇÃO AUTOMÁTICA (> 6 meses inadimplente a partir de Nov/2026)
         const { data: mediunsAtivos } = await supabaseClient
             .from('mediuns')
-            .select('id, isento_mensalidade')
+            .select('id, grau, isento_mensalidade, isencoes_grau_historico')
             .eq('terreiro_id', idTerreiroGlobal)
             .eq('status_ativo', true)
             .neq('grau', 'Dirigente');
 
         if (mediunsAtivos && mediunsAtivos.length > 0) {
-            const idsParaChecar = mediunsAtivos.filter(m => !m.isento_mensalidade).map(m => m.id);
+            const idsParaChecar = mediunsAtivos.filter(m => !m.isento_mensalidade && !grauIsentoMensalidade(m.grau)).map(m => m.id);
             if (idsParaChecar.length > 0) {
                 // Traz pendências SÓ de Nov/2026 em diante (ano > 2026 ou ano == 2026 e mes >= 11)
                 const { data: pendencias } = await supabaseClient
                     .from('financeiro')
-                    .select('medium_id')
+                    .select('medium_id, ano, mes')
                     .in('medium_id', idsParaChecar)
                     .eq('pago', false)
                     .eq('isento', false)
@@ -47,7 +56,12 @@ window.executarRotinasAutomaticasMediuns = async function() {
 
                 if (pendencias && pendencias.length > 0) {
                     const contagemPorMedium = {};
-                    pendencias.forEach(p => { contagemPorMedium[p.medium_id] = (contagemPorMedium[p.medium_id] || 0) + 1; });
+                    const fichas = new Map(mediunsAtivos.map(m => [m.id, m]));
+                    pendencias.forEach(p => {
+                        if (!periodoIsentoPorGrau(fichas.get(p.medium_id), p.ano, p.mes)) {
+                            contagemPorMedium[p.medium_id] = (contagemPorMedium[p.medium_id] || 0) + 1;
+                        }
+                    });
                     const idsParaInativar = Object.keys(contagemPorMedium).filter(id => contagemPorMedium[id] >= 7).map(Number);
 
                     if (idsParaInativar.length > 0) {
@@ -2970,7 +2984,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             }
             
             const { data: todosMediuns, error: errMediuns } = await supabaseClient.from('mediuns')
-                .select('id, nome_completo, nome_social, isento_mensalidade, grau, funcao, status_ativo')
+                .select('id, nome_completo, nome_social, isento_mensalidade, grau, funcao, status_ativo, isencoes_grau_historico')
                 .eq('terreiro_id', idTerreiroGlobal)
                 .neq('nome_completo', 'Administrador Sistema')
                 .order('nome_completo');
@@ -3048,7 +3062,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     const pgto = meusPgtos.find(p => p.mes === i);
                     
                     const isAntesDoIngresso = (anoBusca < anoIngresso) || (anoBusca === anoIngresso && i < mesIngresso);
-                    const isIsento = m.isento_mensalidade === true || (pgto ? pgto.isento : false);
+                    const isIsento = m.isento_mensalidade === true || (pgto ? pgto.isento : false) ||
+                        (pgto?.pago !== true && periodoIsentoPorGrau(m, anoBusca, i));
                     const pago = pgto ? pgto.pago : false;
                     const origem = pgto ? pgto.origem : null;
                     // Define o mês corrente e os anteriores como vencidos/cobráveis
@@ -9275,7 +9290,7 @@ if (data.length === 0) {
     try {
         const { data: mediuns } = await supabaseClient
             .from('mediuns')
-            .select('id, created_at, data_entrada, status_ativo, data_inativacao, isento_mensalidade, grau, funcao, cadastro_completo')
+            .select('id, created_at, data_entrada, status_ativo, data_inativacao, isento_mensalidade, grau, funcao, cadastro_completo, isencoes_grau_historico')
             .eq('terreiro_id', idTerreiroGlobal)
             .neq('nome_completo', 'Administrador Sistema');
 
@@ -9297,7 +9312,7 @@ if (data.length === 0) {
 
         mediuns.forEach(m => {
             const ehDirigente = (m.grau === 'Dirigente' || m.funcao === 'Dirigente');
-            const isento = m.isento_mensalidade === true;
+            const isento = m.isento_mensalidade === true || grauIsentoMensalidade(m.grau);
             if (ehDirigente || isento) return;
 
             const dtIngresso = new Date(m.data_entrada || m.created_at || '2026-11-01');
@@ -9316,7 +9331,7 @@ if (data.length === 0) {
                     if (dataMesRef < dtIngresso) continue;
 
                     const quitado = meusPgtos.some(p => p.ano === an && p.mes === me && (p.pago === true || p.isento === true));
-                    if (!quitado) {
+                    if (!quitado && !periodoIsentoPorGrau(m, an, me)) {
                         mesesDevendo++;
                     }
                 }
