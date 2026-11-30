@@ -3026,13 +3026,26 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 dashboard.innerHTML = skeletonDash;
             }
             
-            const { data: todosMediuns, error: errMediuns } = await supabaseClient.from('mediuns')
-                .select('id, nome_completo, nome_social, isento_mensalidade, grau, funcao, status_ativo, isencoes_grau_historico, created_at')
+            const camposMediuns = 'id, nome_completo, nome_social, isento_mensalidade, grau, funcao, status_ativo, data_entrada';
+            const buscarMediuns = campos => supabaseClient.from('mediuns')
+                .select(campos)
                 .eq('terreiro_id', idTerreiroGlobal)
                 .neq('nome_completo', 'Administrador Sistema')
                 .order('nome_completo');
 
-            if (errMediuns) console.error('Erro ao carregar médiuns no financeiro:', errMediuns);
+            let resultadoMediuns = await buscarMediuns(camposMediuns + ', isencoes_grau_historico');
+            const falha = resultadoMediuns.error;
+            if (falha && ['42703', 'PGRST204'].includes(falha.code) &&
+                (falha.message || '').includes('isencoes_grau_historico')) {
+                resultadoMediuns = await buscarMediuns(camposMediuns);
+            }
+            if (resultadoMediuns.error) {
+                console.error('Erro ao carregar médiuns no financeiro:', resultadoMediuns.error);
+                tbody.innerHTML = '<tr><td colspan="14" class="p-6 text-center text-red-600">Falha ao carregar os médiuns. Atualize a página e tente novamente.</td></tr>';
+                if (dashboard) dashboard.innerHTML = '';
+                return;
+            }
+            const todosMediuns = resultadoMediuns.data;
 
             // Garante que qualquer Dirigente com flag desatualizada seja gravado como isento no banco
             const dirigentesSemFlag = (todosMediuns || []).filter(m => (m.grau === 'Dirigente' || m.funcao === 'Dirigente') && !m.isento_mensalidade);
@@ -3098,7 +3111,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 const ehInativo = (m.status_ativo === false);
                 
                 const [anoIngresso, mesIngresso] = dataDeCadastroBrasilia(
-                    m.created_at, '2000-01-01').slice(0,7).split('-').map(Number);
+                    m.data_entrada, '2000-01-01').slice(0,7).split('-').map(Number);
 
                 for (let i = 1; i <= 12; i++) {
                     const pgto = meusPgtos.find(p => p.mes === i);
@@ -9322,7 +9335,7 @@ if (data.length === 0) {
     try {
         const { data: mediuns } = await supabaseClient
             .from('mediuns')
-            .select('id, created_at, data_entrada, status_ativo, data_inativacao, isento_mensalidade, grau, funcao, cadastro_completo, isencoes_grau_historico')
+            .select('id, data_entrada, status_ativo, data_inativacao, isento_mensalidade, grau, funcao, cadastro_completo, isencoes_grau_historico')
             .eq('terreiro_id', idTerreiroGlobal)
             .neq('nome_completo', 'Administrador Sistema');
 
@@ -9347,7 +9360,7 @@ if (data.length === 0) {
             const isento = m.isento_mensalidade === true || grauIsentoMensalidade(m.grau);
             if (ehDirigente || isento) return;
 
-            const dtIngresso = dataDeCadastroBrasilia(m.data_entrada || m.created_at, '2026-11-01');
+            const dtIngresso = dataDeCadastroBrasilia(m.data_entrada, '2026-11-01');
             const meusPgtos = (pgtos || []).filter(p => p.medium_id === m.id);
 
             let mesesDevendo = 0;
