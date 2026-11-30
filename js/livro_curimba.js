@@ -1619,7 +1619,7 @@
         const colW = [36, 44, 30, usableW - 36 - 44 - 30]; // 36mm | 44mm | 30mm | 80mm (Letra)
         const headers = ['CLASSIFICAÇÃO', 'GUIA / TÍTULO', 'TOQUE / TOM', 'LETRA DA CANTIGA'];
 
-        const dataAtual = `${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+        const dataAtual = `${new Date().toLocaleDateString('pt-BR', {timeZone: 'America/Sao_Paulo'})} às ${new Date().toLocaleTimeString('pt-BR', {timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit'})}`;
         const tituloRelatorio = `Livro Geral da Curimba ${categoriaAtiva !== 'todas' ? `— ${categoriaAtiva}` : '(Completo)'}`;
 
         const desenharCabecalho = (ehPrimeira) => {
