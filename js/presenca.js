@@ -1,3 +1,6 @@
+function diaBrasilia(data) {
+    return civilBrasilia(data).slice(0,10);
+}
 const FUSO_BRASILIA = 'America/Sao_Paulo';
 const formatoCivilBrasilia = new Intl.DateTimeFormat('sv-SE', {
     timeZone: FUSO_BRASILIA, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -337,8 +340,8 @@ const { data: terreiros } = await supabaseClient
                 const informativos = todosValidos.filter(g => g.tipo === 'informativo');
 
                 if (primeiraGiraNormal) {
-                    const diaGira = new Date(primeiraGiraNormal.data_hora_inicio).toDateString();
-                    const girasMesmoDia = todosValidos.filter(g => g.tipo !== 'informativo' && new Date(g.data_hora_inicio).toDateString() === diaGira);
+                    const diaGira = diaBrasilia(new Date(primeiraGiraNormal.data_hora_inicio));
+                    const girasMesmoDia = todosValidos.filter(g => g.tipo !== 'informativo' && diaBrasilia(new Date(g.data_hora_inicio)) === diaGira);
                     slidesEventos = [...girasMesmoDia, ...informativos];
                 } else {
                     slidesEventos = [...informativos];
@@ -416,7 +419,7 @@ const { data: terreiros } = await supabaseClient
 
             // Atualiza Badge Superior e Horário
             const agora = new Date();
-            const ehHoje = hrInicioGira.toDateString() === agora.toDateString();
+            const ehHoje = diaBrasilia(hrInicioGira) === diaBrasilia(agora);
             const txtHrInicio = hrInicioGira.toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute:'2-digit'});
             const txtHrFim = hrFimEvento.toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute:'2-digit'});
             const badgeEl = document.getElementById('badgeTipoEvento');
@@ -3146,11 +3149,10 @@ async function verificarPendenciaMensalidade(mediumId) {
             if (r.isento === true) isentosTitular.add(r.mes);
         });
 
-        const dtBase = (perfilMediumLogado && perfilMediumLogado.data_entrada) ? new Date(perfilMediumLogado.data_entrada + 'T12:00:00') : new Date(2026, 10, 1);
-        const marcoNov2026 = new Date(2026, 10, 1);
-        const dataIngresso = (!isNaN(dtBase.getTime()) && dtBase > marcoNov2026) ? dtBase : marcoNov2026;
-        const mesIngresso = dataIngresso.getMonth() + 1;
-        const anoIngresso = dataIngresso.getFullYear();
+        const entrada = perfilMediumLogado?.data_entrada;
+        const competenciaIngresso = /^\d{4}-\d{2}-\d{2}$/.test(entrada || '') && entrada.slice(0,7) > '2026-11'
+            ? entrada.slice(0,7) : '2026-11';
+        const [anoIngresso, mesIngresso] = competenciaIngresso.split('-').map(Number);
 
         let temMensalidadeVencida = false;
         let titularQuitouAnoTodo = true;
