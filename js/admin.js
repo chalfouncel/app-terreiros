@@ -2502,9 +2502,11 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
 
                     const { error } = await supabaseClient
                         .from('comprovantes_mensalidade')
-                        .update({ status: 'rejeitado' })
+                        .update({ status: 'rejeitado', data_analise: new Date().toISOString() })
                         .eq('id', ctx.comprovanteId)
-                        .eq('terreiro_id', idTerreiroGlobal);
+                        .eq('terreiro_id', idTerreiroGlobal)
+                        .eq('status', 'pendente')
+                        .select('id').single();
                     if (error) throw error;
 
                     window.registrarTimestampValidacaoLocal(`comp_${ctx.comprovanteId}`);
@@ -2598,19 +2600,23 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
 
             try {
                 const [
-                    { data: comprovantes },
+                    { data: comprovantesDatados, error: erroDatados },
+                    { data: comprovantesSemData, error: erroSemData },
                     { data: caixaResolvidos },
                     { data: mediuns },
                     { data: rifasCasa },
                     { data: numerosRifaCasa }
                 ] = await Promise.all([
-                    supabaseClient.from('comprovantes_mensalidade').select('*').eq('terreiro_id', idTerreiroGlobal).neq('status', 'pendente').order('id', { ascending: false }).limit(25),
+                    supabaseClient.from('comprovantes_mensalidade').select('*').eq('terreiro_id', idTerreiroGlobal).neq('status', 'pendente').not('data_analise', 'is', null).order('data_analise', { ascending: false }).order('id', { ascending: false }).limit(25),
+                    supabaseClient.from('comprovantes_mensalidade').select('*').eq('terreiro_id', idTerreiroGlobal).neq('status', 'pendente').is('data_analise', null).order('data_envio', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(25),
                     supabaseClient.from('caixa_terreiro').select('*').eq('terreiro_id', idTerreiroGlobal).neq('status', 'pendente').order('id', { ascending: false }).limit(25),
                     supabaseClient.from('mediuns').select('id, auth_id, nome_completo').eq('terreiro_id', idTerreiroGlobal),
                     supabaseClient.from('rifas').select('id, titulo, valor_numero').eq('terreiro_id', idTerreiroGlobal),
                     supabaseClient.from('rifa_numeros').select('id, rifa_id, numero, nome_comprador, comprovante_url, status_pagamento').eq('terreiro_id', idTerreiroGlobal)
                 ]);
 
+                if (erroDatados || erroSemData) throw erroDatados || erroSemData;
+                const comprovantes = [...(comprovantesDatados || []), ...(comprovantesSemData || [])];
                 const historicoMisto = [];
 
                 // 1. MENSALIDADES VALIDADAS
@@ -2644,8 +2650,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                         valor: comp.valor_total,
                         status: comp.status,
                         comprovanteUrl: comp.url_comprovante && String(comp.url_comprovante).startsWith('http') ? comp.url_comprovante : null,
-                        dataExibicao: comp.data_analise || comp.data_envio,
-                        ordemValidacao: tsLocal || tsBanco,
+                        dataExibicao: comp.data_analise || (tsLocal ? new Date(Number(tsLocal)).toISOString() : comp.data_envio),
+                        ordemValidacao: comp.data_analise ? tsBanco : (Number(tsLocal) || tsBanco),
                         idDesempate: Number(comp.id) || 0
                     });
                 });
@@ -6502,9 +6508,11 @@ window.rejeitarComprovante = async (comprovanteId) => {
         try {
             const { error } = await supabaseClient
                 .from('comprovantes_mensalidade')
-                .update({ status: 'rejeitado' })
+                .update({ status: 'rejeitado', data_analise: new Date().toISOString() })
                 .eq('id', comprovanteId)
-                .eq('terreiro_id', idTerreiroGlobal);
+                .eq('terreiro_id', idTerreiroGlobal)
+                .eq('status', 'pendente')
+                .select('id').single();
 
             if (error) throw error;
             
