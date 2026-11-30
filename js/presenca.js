@@ -1,3 +1,12 @@
+function grauIsentoMensalidade(grau) {
+    return ['IJ', 'BJ', 'TJ'].includes(String(grau || '').trim().toUpperCase());
+}
+function periodoIsentoPorGrau(ficha, ano, mes) {
+    if (grauIsentoMensalidade(ficha?.grau)) return true;
+    const competencia = ano + '-' + String(mes).padStart(2, '0') + '-01';
+    return (ficha?.isencoes_grau_historico || []).some(([inicio, fim]) =>
+        competencia >= inicio && competencia < fim);
+}
 
 // Consulta separada: evita enviar IDs numéricos para uma coluna UUID.
 async function consultarPresencasPessoas(eventos, pessoas) {
@@ -945,7 +954,7 @@ const { data: terreiros } = await supabaseClient
             if (idsEnvolvidos.size > 0) {
                 const { data: dadosMed } = await supabaseClient
                     .from('mediuns')
-                    .select('id, auth_id, nome_completo, grau, funcao, isento_mensalidade, status_ativo')
+                    .select('id, auth_id, nome_completo, grau, funcao, isento_mensalidade, isencoes_grau_historico, status_ativo')
                     .in('id', Array.from(idsEnvolvidos));
                 
                 if (dadosMed) {
@@ -2018,6 +2027,7 @@ const { data: terreiros } = await supabaseClient
         }
 
         const souDirigenteOuIsento = (
+            grauIsentoMensalidade(perfilMediumLogado.grau) ||
             perfilMediumLogado.grau === 'Dirigente' ||
             perfilMediumLogado.funcao === 'Dirigente' ||
             perfilMediumLogado.isento_mensalidade === true
@@ -2028,6 +2038,7 @@ const { data: terreiros } = await supabaseClient
             mediumNome: perfilMediumLogado.nome_completo,
             grau: perfilMediumLogado.grau || '-',
             funcao: perfilMediumLogado.funcao || '-',
+            isencoes_grau_historico: perfilMediumLogado.isencoes_grau_historico,
             isentoFixo: souDirigenteOuIsento,
             valorUnitario: souDirigenteOuIsento ? 0.00 : (configValoresGrau[perfilMediumLogado.grau] || 0.00),
             mesesPagosNoAno: [],
@@ -2147,7 +2158,7 @@ const { data: terreiros } = await supabaseClient
             let gridMesesHtml = '';
             for (let m = 1; m <= 12; m++) {
                 const jaPago = mesesPagos.includes(m);
-                const ehIsento = isentoPermanente || mesesIsentos.includes(m);
+                const ehIsento = isentoPermanente || mesesIsentos.includes(m) || periodoIsentoPorGrau(itemCarrinho, anoSelecionado, m);
                 const estaPendente = mesesPendentesMap[itemCarrinho.mediumId]?.has(m);
                 const selecionado = mesesMensalidadeNoAno(itemCarrinho, anoSelecionado).includes(m);
                 
@@ -2314,7 +2325,7 @@ const { data: terreiros } = await supabaseClient
 
         // Filtra familiares que ainda não estão no carrinho e que NÃO são Dirigentes/Isentos
         const disponiveis = familiaresAprovadosCache.filter(fam => {
-            const ehDirigenteOuIsento = fam.grau === 'Dirigente' || fam.funcao === 'Dirigente' || fam.isento_mensalidade === true;
+            const ehDirigenteOuIsento = grauIsentoMensalidade(fam.grau) || fam.grau === 'Dirigente' || fam.funcao === 'Dirigente' || fam.isento_mensalidade === true;
             return !ehDirigenteOuIsento && !carrinhoMensalidadesState.some(c => c.mediumId === fam.id);
         });
 
@@ -2339,6 +2350,7 @@ const { data: terreiros } = await supabaseClient
                     mediumNome: fam.nome_completo,
                     grau: fam.grau || '-',
                     funcao: fam.funcao || '-',
+                    isencoes_grau_historico: fam.isencoes_grau_historico,
                     isentoFixo: false,
                     valorUnitario: valorGrau,
                     mesesPagosNoAno: [],
@@ -3101,7 +3113,7 @@ async function verificarPendenciaMensalidade(mediumId) {
         const estaIsento = perfilMediumLogado?.isento_mensalidade === true;
 
         // 1. Dirigente ou Médium com isenção fixa nunca vê o botão
-        if (ehDirigente || estaIsento) {
+        if (ehDirigente || estaIsento || grauIsentoMensalidade(perfilMediumLogado?.grau)) {
             esconderBotoes();
             return;
         }
@@ -3137,7 +3149,7 @@ async function verificarPendenciaMensalidade(mediumId) {
 
         for (let m = 1; m <= 12; m++) {
             const isAntesDoIngresso = (anoAtual < anoIngresso) || (anoAtual === anoIngresso && m < mesIngresso);
-            if (!isAntesDoIngresso && !quitadosTitular.has(m)) {
+            if (!isAntesDoIngresso && !quitadosTitular.has(m) && !periodoIsentoPorGrau(perfilMediumLogado, anoAtual, m)) {
                 titularQuitouAnoTodo = false;
                 if (m <= mesAtual) temMensalidadeVencida = true;
             }
