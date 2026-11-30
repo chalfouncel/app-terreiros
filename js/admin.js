@@ -1,3 +1,19 @@
+function diaBrasilia(data) {
+    return civilBrasilia(data).slice(0,10);
+}
+function dataDeCadastroBrasilia(valor, padrao) {
+    if (!valor) return padrao;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) return valor;
+    const data = new Date(valor);
+    return Number.isFinite(data.getTime()) ? diaBrasilia(data) : padrao;
+}
+function umAnoAntesBrasilia(instante) {
+    const civil = civilBrasilia(instante);
+    const [ano, mes, dia] = civil.slice(0,10).split('-').map(Number);
+    const limite = new Date(Date.UTC(ano-1,mes,0)).getUTCDate();
+    const data = (ano-1) + civil.slice(4,8) + String(Math.min(dia,limite)).padStart(2,'0');
+    return instanteDeBrasilia(data+civil.slice(10));
+}
 const FUSO_BRASILIA = 'America/Sao_Paulo';
 const formatoCivilBrasilia = new Intl.DateTimeFormat('sv-SE', {
     timeZone: FUSO_BRASILIA, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -96,8 +112,7 @@ window.executarRotinasAutomaticasMediuns = async function() {
         }
 
         // 2. EXCLUSÃO AUTOMÁTICA (> 12 meses inativo) - Mantendo Tesouraria!
-        const dataLimite = new Date();
-        dataLimite.setMonth(dataLimite.getMonth() - 12);
+        const dataLimite = umAnoAntesBrasilia(new Date());
         
         const { data: mediunsInativos } = await supabaseClient
             .from('mediuns')
@@ -105,7 +120,7 @@ window.executarRotinasAutomaticasMediuns = async function() {
             .eq('terreiro_id', idTerreiroGlobal)
             .eq('status_ativo', false)
             .not('data_inativacao', 'is', null)
-            .lt('data_inativacao', dataLimite.toISOString());
+            .lt('data_inativacao', dataLimite);
 
         if (mediunsInativos && mediunsInativos.length > 0) {
             const idsParaExcluir = mediunsInativos.map(m => m.id);
@@ -3012,7 +3027,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             }
             
             const { data: todosMediuns, error: errMediuns } = await supabaseClient.from('mediuns')
-                .select('id, nome_completo, nome_social, isento_mensalidade, grau, funcao, status_ativo, isencoes_grau_historico')
+                .select('id, nome_completo, nome_social, isento_mensalidade, grau, funcao, status_ativo, isencoes_grau_historico, created_at')
                 .eq('terreiro_id', idTerreiroGlobal)
                 .neq('nome_completo', 'Administrador Sistema')
                 .order('nome_completo');
@@ -3082,9 +3097,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 let htmlMeses = ''; let emDia = true; const mesesRelatorio = [];
                 const ehInativo = (m.status_ativo === false);
                 
-                const dataIngresso = m.created_at ? new Date(m.created_at) : new Date('2000-01-01');
-                const mesIngresso = !isNaN(dataIngresso.getTime()) ? dataIngresso.getMonth() + 1 : 1;
-                const anoIngresso = !isNaN(dataIngresso.getTime()) ? dataIngresso.getFullYear() : 2000;
+                const [anoIngresso, mesIngresso] = dataDeCadastroBrasilia(
+                    m.created_at, '2000-01-01').slice(0,7).split('-').map(Number);
 
                 for (let i = 1; i <= 12; i++) {
                     const pgto = meusPgtos.find(p => p.mes === i);
@@ -5459,7 +5473,7 @@ window.encerrarAta = async (id) => {
             // 3. Automação Pós-Gira: Grava a data dos sacramentos no perfil dos médiuns
             if (evento && evento.escalas) {
                 try {
-                    const dataGira = evento.data_hora_inicio.split('T')[0]; // Formato YYYY-MM-DD
+                    const dataGira = diaBrasilia(new Date(evento.data_hora_inicio)); // Formato YYYY-MM-DD
                     const { batizados, consagrados, coroados } = evento.escalas;
                     
                     if (batizados && batizados.length > 0) {
@@ -5653,7 +5667,7 @@ window.arquivarAnoAnterior = async () => {
         .delete()
         .eq('terreiro_id', idTerreiroGlobal)
         .eq('gera_ata', true)
-        .lte('data_hora_inicio', instanteDeBrasilia(`${anoAtual}-01-01T00:00:00`));
+        .lt('data_hora_inicio', instanteDeBrasilia(`${anoAtual}-01-01T00:00:00`));
         
     if (error) alert("Erro ao limpar dados antigos: " + error.message);
     else {
@@ -9333,19 +9347,17 @@ if (data.length === 0) {
             const isento = m.isento_mensalidade === true || grauIsentoMensalidade(m.grau);
             if (ehDirigente || isento) return;
 
-            const dtIngresso = new Date(m.data_entrada || m.created_at || '2026-11-01');
+            const dtIngresso = dataDeCadastroBrasilia(m.data_entrada || m.created_at, '2026-11-01');
             const meusPgtos = (pgtos || []).filter(p => p.medium_id === m.id);
 
             let mesesDevendo = 0;
-            const marcoInicioInadimplencia = new Date(2026, 10, 1); // 1 de Novembro de 2026
 
             for (let an = 2026; an <= anoAtual; an++) {
                 const mInicio = (an === 2026) ? 11 : 1;
                 const mFim = (an === anoAtual) ? mesAtual : 12;
 
                 for (let me = mInicio; me <= mFim; me++) {
-                    const dataMesRef = new Date(an, me - 1, 1);
-                    if (dataMesRef < marcoInicioInadimplencia) continue; // Inicia contagem estritamente em Nov/2026
+                    const dataMesRef = an + '-' + String(me).padStart(2,'0') + '-01';
                     if (dataMesRef < dtIngresso) continue;
 
                     const quitado = meusPgtos.some(p => p.ano === an && p.mes === me && (p.pago === true || p.isento === true));
