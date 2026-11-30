@@ -129,6 +129,25 @@
     #modalCartelaRifa > div > div:last-child { padding-top: 10px; }
 }
 </style>
+<style>
+    #tabelaComprovantesHistorico > tr + tr {
+        border-top: 1px solid #b8c3d0;
+    }
+    @media (max-width: 767px) {
+        #tabelaComprovantesHistorico {
+            background: #e9eef4;
+        }
+        #tabelaComprovantesHistorico > tr {
+            margin: 8px;
+            background: #fff;
+            border: 1px solid #b8c3d0;
+            border-radius: 12px;
+        }
+        #tabelaComprovantesHistorico > tr + tr {
+            border-top-width: 1px;
+        }
+    }
+</style>
 </head>
     <body class="min-h-screen flex flex-col transition-colors duration-300">
     
