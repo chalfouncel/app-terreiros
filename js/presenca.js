@@ -1,3 +1,11 @@
+const FUSO_BRASILIA = 'America/Sao_Paulo';
+const formatoCivilBrasilia = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: FUSO_BRASILIA, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+});
+function civilBrasilia(data) {
+    return formatoCivilBrasilia.format(data).replace(' ', 'T');
+}
 function grauIsentoMensalidade(grau) {
     return ['IJ', 'BJ', 'TJ'].includes(String(grau || '').trim().toUpperCase());
 }
@@ -409,8 +417,8 @@ const { data: terreiros } = await supabaseClient
             // Atualiza Badge Superior e Horário
             const agora = new Date();
             const ehHoje = hrInicioGira.toDateString() === agora.toDateString();
-            const txtHrInicio = hrInicioGira.toLocaleTimeString('pt-BR', {hour: '2-digit', minute:'2-digit'});
-            const txtHrFim = hrFimEvento.toLocaleTimeString('pt-BR', {hour: '2-digit', minute:'2-digit'});
+            const txtHrInicio = hrInicioGira.toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute:'2-digit'});
+            const txtHrFim = hrFimEvento.toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute:'2-digit'});
             const badgeEl = document.getElementById('badgeTipoEvento');
             const textHorario = document.getElementById('horarioGira');
             if (textHorario) textHorario.classList.remove('hidden');
@@ -420,8 +428,8 @@ const { data: terreiros } = await supabaseClient
                     badgeEl.textContent = 'Informativo';
                     badgeEl.className = 'bg-indigo-100 text-indigo-800 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider';
                 }
-                const dataFmtInicio = hrInicioGira.toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'});
-                const dataFmtFim = hrFimEvento.toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'});
+                const dataFmtInicio = hrInicioGira.toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA, day: '2-digit', month: '2-digit'});
+                const dataFmtFim = hrFimEvento.toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA, day: '2-digit', month: '2-digit'});
                 if (textHorario) {
                     textHorario.innerHTML = dataFmtInicio === dataFmtFim 
                         ? `<i class="fas fa-bullhorn mr-1"></i> Dia ${dataFmtInicio} (${txtHrInicio} às ${txtHrFim})`
@@ -436,7 +444,7 @@ const { data: terreiros } = await supabaseClient
                     if (ehHoje) {
                         textHorario.innerHTML = `<i class="far fa-clock"></i> ${txtHrInicio} às ${txtHrFim}`;
                     } else {
-                        const dataFormatada = hrInicioGira.toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'});
+                        const dataFormatada = hrInicioGira.toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA, day: '2-digit', month: '2-digit'});
                         textHorario.innerHTML = `<i class="far fa-calendar-alt"></i> Dia ${dataFormatada} - ${txtHrInicio} às ${txtHrFim}`;
                     }
                 }
@@ -531,7 +539,7 @@ const { data: terreiros } = await supabaseClient
                     atualizarAcessoFamiliaCheckin();
                     if (areaPonto) areaPonto.classList.add('hidden');
                     if (areaSucesso) areaSucesso.classList.remove('hidden');
-                    if (horaFeito) horaFeito.textContent = new Date(presencaFeita.data_hora_checkin).toLocaleTimeString('pt-BR', {hour: '2-digit', minute:'2-digit'});
+                    if (horaFeito) horaFeito.textContent = new Date(presencaFeita.data_hora_checkin).toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute:'2-digit'});
                 } else {
                     if (areaSucesso) areaSucesso.classList.add('hidden');
                     if (areaPonto) areaPonto.classList.remove('hidden');
@@ -2018,7 +2026,7 @@ const { data: terreiros } = await supabaseClient
         }
 
         if (selectAnoMensalidade) {
-            const anoCorrente = new Date().getFullYear();
+            const anoCorrente = Number(civilBrasilia(new Date()).slice(0,4));
             selectAnoMensalidade.innerHTML = `
                 <option value="${anoCorrente - 1}">${anoCorrente - 1}</option>
                 <option value="${anoCorrente}" selected>${anoCorrente}</option>
@@ -2782,7 +2790,7 @@ function mostrarTelaSucessoCheckin(isoHora) {
     if (areaSucesso) areaSucesso.classList.remove('hidden');
     if (horaFeito) {
         const dt = isoHora ? new Date(isoHora) : new Date();
-        horaFeito.textContent = dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        horaFeito.textContent = dt.toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'});
     }
 }
 
@@ -3119,8 +3127,8 @@ async function verificarPendenciaMensalidade(mediumId) {
         }
 
         const hoje = new Date();
-        const anoAtual = hoje.getFullYear();
-        const mesAtual = hoje.getMonth() + 1;
+        const anoAtual = Number(civilBrasilia(hoje).slice(0,4));
+        const mesAtual = (Number(civilBrasilia(hoje).slice(5,7))-1) + 1;
 
         const { data: registros, error } = await supabaseClient
             .from('financeiro')
@@ -3202,7 +3210,8 @@ async function verificarPendenciaMensalidade(mediumId) {
         const abre = fornecedorObj.hora_abertura || '08:00';
         const fecha = fornecedorObj.hora_fechamento || '18:00';
         const agora = new Date();
-        const minAtual = agora.getHours() * 60 + agora.getMinutes();
+        const [hora, minuto] = civilBrasilia(agora).slice(11,16).split(':').map(Number);
+        const minAtual = hora * 60 + minuto;
 
         const [hI, mI] = String(abre).split(':').map(Number);
         const [hF, mF] = String(fecha).split(':').map(Number);
