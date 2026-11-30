@@ -1,3 +1,27 @@
+const FUSO_BRASILIA = 'America/Sao_Paulo';
+const formatoCivilBrasilia = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: FUSO_BRASILIA, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+});
+function civilBrasilia(data) {
+    return formatoCivilBrasilia.format(data).replace(' ', 'T');
+}
+function instanteDeBrasilia(civil) {
+    if (!civil) return null;
+    const alvo = Date.parse(civil + 'Z');
+    let ms = alvo;
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+        const diferenca = alvo - Date.parse(civilBrasilia(new Date(ms)) + 'Z');
+        if (!diferenca) return new Date(ms).toISOString();
+        ms += diferenca;
+    }
+    throw new Error('Horário de Brasília inválido.');
+}
+function dataCivilOuInstanteBR(valor) {
+    if (!valor) return '-';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) return valor.split('-').reverse().join('/');
+    return new Date(valor).toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA});
+}
 function grauIsentoMensalidade(grau) {
     return ['IJ', 'BJ', 'TJ'].includes(String(grau || '').trim().toUpperCase());
 }
@@ -95,8 +119,8 @@ window.executarRotinasAutomaticasMediuns = async function() {
 
 window.gerarBlocoJubileu = function(listaMediuns) {
     const dataAtual = new Date();
-    const mesAtual = dataAtual.getMonth() + 1; 
-    const anoAtual = dataAtual.getFullYear();
+    const mesAtual = (Number(civilBrasilia(dataAtual).slice(5,7))-1) + 1; 
+    const anoAtual = Number(civilBrasilia(dataAtual).slice(0,4));
     
     const jubileu = listaMediuns.filter(m => {
         if (!m.data_entrada || !m.status_ativo) return false;
@@ -184,7 +208,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     try {
         const dataOpcoes = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
-        const dataStr = new Date().toLocaleDateString('pt-BR', dataOpcoes);
+        const dataStr = new Date().toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA, ...dataOpcoes});
         const elDataHoje = document.getElementById('dataHoje');
         if (elDataHoje) elDataHoje.textContent = dataStr;
         const elDataMobile = document.getElementById('dataHojeMobile');
@@ -565,8 +589,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                         terreiro_id: idTerreiroGlobal,
                         titulo: titulo,
                         tipo: informativo ? 'informativo' : (especial ? 'especial' : 'normal'),
-                        data_hora_inicio: inicio,
-                        data_hora_fim: fim,
+                        data_hora_inicio: instanteDeBrasilia(inicio),
+                        data_hora_fim: instanteDeBrasilia(fim),
                         gera_ata: geraAta,
                         especial: especial,
                         req_escala_exu: reqEscalaExu,
@@ -645,8 +669,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                         .update({
                             titulo,
                             tipo: informativo ? 'informativo' : (especial ? 'especial' : 'normal'),
-                            data_hora_inicio: inicio,
-                            data_hora_fim: fim,
+                            data_hora_inicio: instanteDeBrasilia(inicio),
+                        data_hora_fim: instanteDeBrasilia(fim),
                             gera_ata: geraAta,
                             especial: especial,
                             req_escala_exu: reqEscalaExu,
@@ -1123,7 +1147,7 @@ if (errT) throw errT;
                                 }
                             } catch (e) {}
                         }
-                        const dataFormatada = new Date(d.data_registro).toLocaleDateString('pt-BR');
+                        const dataFormatada = dataCivilOuInstanteBR(d.data_registro);
                         const status = d.entregue ? 'Entregue' : 'Pendente';
                         return [medium, itemNome, String(d.quantidade), dataFormatada, status];
                     });
@@ -1145,7 +1169,7 @@ if (errT) throw errT;
                         const medium = mdEncontrado ? mdEncontrado.nome_completo : 'Médium Desconhecido';
                         const itemObj = itens?.find(i => String(i.id) === String(d.item_id));
                         const itemNome = itemObj ? itemObj.nome : 'Item Desconhecido';
-                        const dataFormatada = new Date(d.data_registro).toLocaleDateString('pt-BR');
+                        const dataFormatada = dataCivilOuInstanteBR(d.data_registro);
                         const status = d.entregue ? 'Entregue' : 'Pendente';
                         return [medium, itemNome, String(d.quantidade), dataFormatada, status];
                     });
@@ -1237,10 +1261,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 if (agendaData && agendaData.length > 0) {
                     giraAtualId = agendaData[0].id;
                     const dataObj = new Date(agendaData[0].data_hora_inicio);
-                    const dataGira = dataObj.toLocaleString('pt-BR', { 
-                        day: '2-digit', month: '2-digit', year: 'numeric', 
-                        hour: '2-digit', minute: '2-digit' 
-                    });
+                    const dataGira = dataObj.toLocaleString('pt-BR', {timeZone: FUSO_BRASILIA, day: '2-digit', month: '2-digit', year: 'numeric', 
+                        hour: '2-digit', minute: '2-digit'});
                     const badgeRestrita = agendaData[0].especial ? '<span class="ml-2 bg-red-100 text-red-700 text-[10px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider relative -top-0.5">Restrita</span>' : '';
                     if (elProxGira) elProxGira.innerHTML = `${agendaData[0].titulo} ${badgeRestrita} <br><span class="text-[11px] font-bold text-purple-600 mt-1 block">${dataGira}</span>`;
                 } else {
@@ -1265,7 +1287,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                                 const md = todosMediuns?.find(m => m.auth_id === p.usuario_id || String(m.id) === String(p.usuario_id));
                                 if (md && md.status_ativo === false) return;
                                 const nome = md ? md.nome_completo : 'Médium Excluído';
-                                const hora = new Date(p.data_hora_checkin).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                                const hora = new Date(p.data_hora_checkin).toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'});
                                 arrayPresencasVisuais.push({ nome, hora });
                             });
 
@@ -1307,7 +1329,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     
                     if (historicoEventos.length > 0) {
                         historicoEventos.forEach(ev => {
-                            const dataFormatada = new Date(ev.data_hora_inicio).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+                            const dataFormatada = new Date(ev.data_hora_inicio).toLocaleString('pt-BR', {timeZone: FUSO_BRASILIA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'});
                             const tipoEvento = ev.especial ? ' [Restrita]' : ' [Aberta]';
                             selectRelatorio.innerHTML += `<option value="${ev.id}">${dataFormatada} - ${ev.titulo}${tipoEvento}</option>`;
                         });
@@ -1349,7 +1371,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                             presencasHist.forEach(p => {
                                 const md = todosMediuns?.find(m => m.auth_id === p.usuario_id || String(m.id) === String(p.usuario_id));
                                 const nome = md ? md.nome_completo : 'Médium Excluído';
-                                const hora = new Date(p.data_hora_checkin).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                                const hora = new Date(p.data_hora_checkin).toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'});
                                 
                                 let cargoExibicao = '-';
                                 if (md) {
@@ -1652,14 +1674,14 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             if (!ul) return;
 
             const dataAtual = new Date();
-            const mesAtualNum = (dataAtual.getMonth() + 1).toString().padStart(2, '0');
-            const nomeMesAtual = dataAtual.toLocaleString('pt-BR', { month: 'long' });
+            const mesAtualNum = ((Number(civilBrasilia(dataAtual).slice(5,7))-1) + 1).toString().padStart(2, '0');
+            const nomeMesAtual = dataAtual.toLocaleString('pt-BR', {timeZone: FUSO_BRASILIA, month: 'long'});
             
             if (titulo) titulo.textContent = `Aniversariantes de ${nomeMesAtual.charAt(0).toUpperCase() + nomeMesAtual.slice(1)}`;
 
             // 1. Renderiza Jubileu / Tempo de Casa (5, 10, 15+ anos neste mês)
-            const anoAtualJubileu = dataAtual.getFullYear();
-            const mesAtualJubileu = dataAtual.getMonth() + 1;
+            const anoAtualJubileu = Number(civilBrasilia(dataAtual).slice(0,4));
+            const mesAtualJubileu = (Number(civilBrasilia(dataAtual).slice(5,7))-1) + 1;
 
             const jubileus = (lista || []).filter(m => {
                 if (m.status_ativo === false || !m.data_entrada) return false;
@@ -1851,7 +1873,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             tbody.innerHTML = '';
             if(data && data.length > 0) {
                 data.forEach(g => {
-                    const inicio = new Date(g.data_hora_inicio).toLocaleString('pt-BR');
+                    const inicio = new Date(g.data_hora_inicio).toLocaleString('pt-BR', {timeZone: FUSO_BRASILIA});
                     const imgHtml = g.imagem_url 
                         ? `<a href="${g.imagem_url}" target="_blank" class="text-blue-500 hover:bg-blue-50 p-1 rounded text-xs transition" title="Ver Cartaz"><i class="fas fa-image"></i> Cartaz</a>` 
                         : `<span class="text-gray-400 text-xs">-</span>`;
@@ -1925,7 +1947,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 });
 
                 data.forEach(g => {
-                    const inicio = new Date(g.data_hora_inicio).toLocaleString('pt-BR');
+                    const inicio = new Date(g.data_hora_inicio).toLocaleString('pt-BR', {timeZone: FUSO_BRASILIA});
                     const encerrada = g.status_encerrada;
                     
                     const statusHtml = encerrada 
@@ -2071,7 +2093,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 minute: '2-digit'
             };
             if (comAno) opcoes.year = '2-digit';
-            return dt.toLocaleString('pt-BR', opcoes);
+            return dt.toLocaleString('pt-BR', {timeZone: FUSO_BRASILIA, ...opcoes});
         };
 
         async function carregarComprovantesPendentes() {
@@ -3052,8 +3074,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             }));
             
             window.cacheLinhasFinanceiro = [];
-            const mesAtual = new Date().getMonth() + 1; 
-            const anoAtual = new Date().getFullYear();
+            const mesAtual = (Number(civilBrasilia(new Date()).slice(5,7))-1) + 1; 
+            const anoAtual = Number(civilBrasilia(new Date()).slice(0,4));
 
             mediuns.forEach(m => {
                 const meusPgtos = pgtos ? pgtos.filter(p => p.medium_id === m.id) : [];
@@ -4209,7 +4231,7 @@ if (!medium || !item ||
                         window.dadosDoacoesParaPDF.doacoes.push(d);
                     }
 
-                    const dataRegistro = new Date(d.data_registro).toLocaleDateString('pt-BR');
+                    const dataRegistro = dataCivilOuInstanteBR(d.data_registro);
                     
                     let statusText = d.entregue ? 'Entregue' : 'Aguardando entrega';
                     if (!d.entregue && (d.pedido_fornecedor_id != null || d.metodo_pagamento === 'fornecedor_asaas')) {
@@ -4768,7 +4790,7 @@ window.gerarPDFRelatorio = (titulo, colunas, dados, orientacao = 'portrait') => 
 
     const qtdRegistrosReais = dados.filter(l => !String(l[0] || '').toUpperCase().startsWith('TOTAL')).length;
     const labelContador = ehRelatorioReceita ? 'Pagantes' : 'Registros';
-    const dataAtual = `${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+    const dataAtual = `${new Date().toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA})} às ${new Date().toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'})}`;
 
     const containerPDF = document.createElement('div');
     containerPDF.style.cssText = `width: ${larguraPdfPx}px; margin: 0 auto; font-family: Arial, sans-serif; color: #333;`;
@@ -4902,7 +4924,7 @@ setTimeout(() => {
         btn.disabled = true;
         
         const dataAtual = new Date();
-        const mesAtualNum = (dataAtual.getMonth() + 1).toString().padStart(2, '0');
+        const mesAtualNum = ((Number(civilBrasilia(dataAtual).slice(5,7))-1) + 1).toString().padStart(2, '0');
         
         const lista = listaMediunsGlobal.filter(m => {
             if (!m.data_nascimento) return false;
@@ -4947,7 +4969,7 @@ setTimeout(() => {
             return [diaMes, nomeExibicao, grauFuncao];
         });
         
-        const mesAtual = new Date().toLocaleString('pt-BR', { month: 'long' });
+        const mesAtual = new Date().toLocaleString('pt-BR', {timeZone: FUSO_BRASILIA, month: 'long'});
         const titulo = `Aniversariantes de ${mesAtual.charAt(0).toUpperCase() + mesAtual.slice(1)}`;
         
         window.gerarPDFRelatorio(titulo, ['Data', 'Nome', 'Grau'], dados);
@@ -5350,20 +5372,7 @@ window.abrirModalEditarGira = async (id) => {
     document.getElementById('editGiraId').value = data.id;
     document.getElementById('editGiraTitulo').value = data.titulo;
     
-    const formataParaInput = (isoString) => {
-        if (!isoString) return '';
-        const dataBanco = new Date(isoString);
-        const spDateString = dataBanco.toLocaleString("en-US", {timeZone: "America/Sao_Paulo"});
-        const spDate = new Date(spDateString);
-        
-        const ano = spDate.getFullYear();
-        const mes = String(spDate.getMonth() + 1).padStart(2, '0');
-        const dia = String(spDate.getDate()).padStart(2, '0');
-        const horas = String(spDate.getHours()).padStart(2, '0');
-        const minutos = String(spDate.getMinutes()).padStart(2, '0');
-        
-        return `${ano}-${mes}-${dia}T${horas}:${minutos}`;
-    };
+    const formataParaInput = iso => iso ? civilBrasilia(new Date(iso)).slice(0, 16) : '';
 
     document.getElementById('editGiraInicio').value = formataParaInput(data.data_hora_inicio);
     document.getElementById('editGiraFim').value = formataParaInput(data.data_hora_fim);
@@ -5473,7 +5482,7 @@ window.encerrarAta = async (id) => {
     };;
 
 window.baixarLivroAnual = async () => {
-    const anoPadrao = new Date().getFullYear();
+    const anoPadrao = Number(civilBrasilia(new Date()).slice(0,4));
     const anoEscolhido = prompt("Digite o ano para consolidar o Livro Anual de Atas e Presenças:", anoPadrao);
     if (!anoEscolhido || isNaN(anoEscolhido)) return;
 
@@ -5484,8 +5493,8 @@ window.baixarLivroAnual = async () => {
             .select('*')
             .eq('terreiro_id', idTerreiroGlobal)
             .eq('gera_ata', true)
-            .gte('data_hora_inicio', `${ano}-01-01T00:00:00`)
-            .lte('data_hora_inicio', `${ano}-12-31T23:59:59`)
+            .gte('data_hora_inicio', instanteDeBrasilia(`${ano}-01-01T00:00:00`))
+            .lt('data_hora_inicio', instanteDeBrasilia(`${Number(ano)+1}-01-01T00:00:00`))
             .order('data_hora_inicio', { ascending: true });
 
         if (errEv) throw errEv;
@@ -5518,7 +5527,7 @@ window.baixarLivroAnual = async () => {
         const mesesExtenso = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
         let htmlIndice = eventos.map((ev, i) => {
-            const dt = new Date(ev.data_hora_inicio).toLocaleDateString('pt-BR');
+            const dt = new Date(ev.data_hora_inicio).toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA});
             const qtdMed = (todasPresencas || []).filter(p => p.evento_id === ev.id).length;
             const qtdAss = (todasAssistencias || []).filter(a => a.evento_id === ev.id).length;
             return `
@@ -5536,9 +5545,9 @@ window.baixarLivroAnual = async () => {
         eventos.forEach((ev, idx) => {
             const numeroAta = idx + 1;
             const dataEv = new Date(ev.data_hora_inicio);
-            const dia = String(dataEv.getDate()).padStart(2, '0');
-            const mesExt = mesesExtenso[dataEv.getMonth()];
-            const hora = dataEv.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            const dia = String(Number(civilBrasilia(dataEv).slice(8,10))).padStart(2, '0');
+            const mesExt = mesesExtenso[(Number(civilBrasilia(dataEv).slice(5,7))-1)];
+            const hora = dataEv.toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'});
 
             const presEv = (todasPresencas || []).filter(p => p.evento_id === ev.id);
             const assEv = (todasAssistencias || []).filter(a => a.evento_id === ev.id);
@@ -5561,7 +5570,7 @@ window.baixarLivroAnual = async () => {
                         <span style="font-size: 11px; font-weight: bold;">ATA Nº ${String(numeroAta).padStart(3, '0')}/${ano}</span>
                     </div>
                     <h3 style="text-align: center; font-size: 14px; text-transform: uppercase; background: #f1f5f9; padding: 7px; border-radius: 4px; margin-bottom: 15px;">
-                        ${ev.titulo} — ${dataEv.toLocaleDateString('pt-BR')}
+                        ${ev.titulo} — ${dataEv.toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA})}
                     </h3>
                     ${corpoTexto}
                     <div style="margin-bottom: 15px;">
@@ -5637,14 +5646,14 @@ window.baixarLivroAnual = async () => {
 };
 
 window.arquivarAnoAnterior = async () => {
-    const anoAtual = new Date().getFullYear();
+    const anoAtual = Number(civilBrasilia(new Date()).slice(0,4));
     if(!confirm(`ATENÇÃO EXTREMA: Você está prestes a excluir definitivamente todas as ATAs anteriores a ${anoAtual}. Certifique-se de já ter baixado e feito backup dos PDFs. Deseja prosseguir com a exclusão?`)) return;
     
     const { error } = await supabaseClient.from('agenda')
         .delete()
         .eq('terreiro_id', idTerreiroGlobal)
         .eq('gera_ata', true)
-        .lte('data_hora_inicio', `${anoAtual}-01-01T00:00:00`);
+        .lte('data_hora_inicio', instanteDeBrasilia(`${anoAtual}-01-01T00:00:00`));
         
     if (error) alert("Erro ao limpar dados antigos: " + error.message);
     else {
@@ -5658,13 +5667,13 @@ window.gerarPDF_ATA = async (eventoId) => {
         const { data: evento, error: errEv } = await supabaseClient.from('agenda').select('*').eq('id', eventoId).eq('terreiro_id', idTerreiroGlobal).single();
         if (errEv || !evento) throw new Error("Erro ao buscar dados do evento.");
 
-        const anoEvento = new Date(evento.data_hora_inicio).getFullYear();
+        const anoEvento = Number(civilBrasilia(new Date(evento.data_hora_inicio)).slice(0,4));
         const { data: eventosAnteriores } = await supabaseClient
             .from('agenda')
             .select('id')
             .eq('terreiro_id', idTerreiroGlobal)
             .eq('gera_ata', true)
-            .gte('data_hora_inicio', `${anoEvento}-01-01T00:00:00`)
+            .gte('data_hora_inicio', instanteDeBrasilia(`${anoEvento}-01-01T00:00:00`))
             .lte('data_hora_inicio', evento.data_hora_inicio);
             
         const numeroAta = eventosAnteriores ? eventosAnteriores.length : 1;
@@ -5689,16 +5698,16 @@ window.gerarPDF_ATA = async (eventoId) => {
             .order('data_hora_checkin', { ascending: true });
 
         const dataEv = new Date(evento.data_hora_inicio);
-        const dia = dataEv.getDate().toString().padStart(2, '0');
-        const mesNum = (dataEv.getMonth() + 1).toString().padStart(2, '0');
+        const dia = Number(civilBrasilia(dataEv).slice(8,10)).toString().padStart(2, '0');
+        const mesNum = ((Number(civilBrasilia(dataEv).slice(5,7))-1) + 1).toString().padStart(2, '0');
         const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-        const mesExtenso = meses[dataEv.getMonth()];
-        const ano = dataEv.getFullYear();
-        const hora = dataEv.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        const mesExtenso = meses[(Number(civilBrasilia(dataEv).slice(5,7))-1)];
+        const ano = Number(civilBrasilia(dataEv).slice(0,4));
+        const hora = dataEv.toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'});
 
         const dataEventoFormatada = `${dia}/${mesNum}/${ano}`;
         const horaEncerramento = evento.data_hora_fim 
-            ? new Date(evento.data_hora_fim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) 
+            ? new Date(evento.data_hora_fim).toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'}) 
             : hora;
 
         if (presencas && presencas.length > 0) {
@@ -5725,7 +5734,7 @@ window.gerarPDF_ATA = async (eventoId) => {
             presencas.forEach((p, index) => {
                 const medium = mapaMediuns[p.usuario_id] || { nome_completo: 'Médium não identificado', grau: '-', funcao: '-' };
                 const nomeFinal = medium.nome_completo;
-                const horaCheckin = new Date(p.data_hora_checkin).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                const horaCheckin = new Date(p.data_hora_checkin).toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'});
                 
                 let grauExibicao = '-';
                 const gStr = medium.grau && medium.grau !== '-' ? medium.grau : '';
@@ -5834,7 +5843,7 @@ window.gerarPDF_ATA = async (eventoId) => {
         let trsAssist = '';
         if (assistencias && assistencias.length > 0) {
             assistencias.forEach((a) => {
-                const horaCheckin = new Date(a.data_hora_checkin).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                const horaCheckin = new Date(a.data_hora_checkin).toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'});
                 const tagPrimeiraVez = a.primeira_vez ? ' <span style="color: #16a34a; font-size: 10px; font-weight: bold;">(1ª vez)</span>' : '';
 
                 trsAssist += `
@@ -6163,7 +6172,7 @@ window.imprimirHistoricoGraus = async () => {
             
             // Adicionamos o "index" para saber qual é a linha atual
             registros.forEach((h, index) => {
-                const dataFormatada = new Date(h.data_alteracao).toLocaleString('pt-BR');
+                const dataFormatada = new Date(h.data_alteracao).toLocaleString('pt-BR', {timeZone: FUSO_BRASILIA});
                 
                 const formatarCargo = (grau, funcao) => {
                     const g = (grau && grau !== '-') ? grau : '';
@@ -6229,7 +6238,7 @@ window.imprimirHistoricoGraus = async () => {
         div.style.fontFamily = 'Arial, sans-serif';
         div.style.position = 'relative';
 
-        const dataEmissao = `${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+        const dataEmissao = `${new Date().toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA})} às ${new Date().toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'})}`;
 
         div.innerHTML = `
             ${watermark}
@@ -7552,7 +7561,7 @@ window.addEventListener('DOMContentLoaded', () => {
             }
 
             tbody.innerHTML = lancamentosVisiveis.map(l => {
-                const dt = l.created_at ? new Date(l.created_at).toLocaleDateString('pt-BR') : '-';
+                const dt = l.created_at ? new Date(l.created_at).toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA}) : '-';
                 const ehEntrada = l.tipo === 'entrada';
                 const val = (parseFloat(l.valor) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
                 const corVal = ehEntrada ? 'text-green-600' : 'text-red-600';
@@ -7824,7 +7833,7 @@ function escaparTextoRelatorioRifa(valor) {
             const pageHeight = pdf.internal.pageSize.getHeight(); // 297mm
             const mLeft = 12;
             const tableWidth = 186;
-            const dataEmissao = `${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+            const dataEmissao = `${new Date().toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA})} às ${new Date().toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'})}`;
 
             // Insere a Logo da Casa no canto superior esquerdo (ao lado do título)
             if (logoBase64) {
@@ -8027,7 +8036,7 @@ function escaparTextoRelatorioRifa(valor) {
 
             listaEventos.innerHTML = '';
             data.forEach(ev => {
-                const dataFmt = new Date(ev.data_hora_inicio).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+                const dataFmt = new Date(ev.data_hora_inicio).toLocaleString('pt-BR', {timeZone: FUSO_BRASILIA, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
                 let badges = '';
                 
                 if (ev.req_escala_exu) badges += '<span class="text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold uppercase"><i class="fas fa-fire"></i> Exu</span> ';
@@ -8055,7 +8064,7 @@ function escaparTextoRelatorioRifa(valor) {
         document.getElementById('painelMontagemEscala').classList.add('flex');
         
         document.getElementById('tituloMontagemEscala').textContent = evento.titulo;
-        document.getElementById('dataMontagemEscala').textContent = new Date(evento.data_hora_inicio).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        document.getElementById('dataMontagemEscala').textContent = new Date(evento.data_hora_inicio).toLocaleString('pt-BR', {timeZone: FUSO_BRASILIA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'});
         document.getElementById('escalaEventoId').value = evento.id;
         document.getElementById('msgEscala').classList.add('hidden');
 
@@ -8886,8 +8895,8 @@ if (data.length === 0) {
     if (periodoLimpeza) {
         const { inicio, fim } = periodoLimpeza.elements;
         const hoje = new Date();
-        const localISO = d => [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
-        inicio.value = localISO(new Date(hoje.getFullYear(), hoje.getMonth(), 1));
+        const localISO = d => civilBrasilia(d).slice(0,10);
+        inicio.value = localISO(hoje).slice(0,7)+'-01';
         fim.value = localISO(hoje);
         const saida = document.getElementById('limResultado');
         const imprimir = document.getElementById('limPrint');
@@ -8900,9 +8909,10 @@ if (data.length === 0) {
             if (inicio.value > fim.value) { saida.textContent = 'A data final deve ser igual ou posterior à inicial.'; return; }
             saida.textContent = 'Consultando registros…';
             try {
-                const de = new Date(inicio.value + 'T00:00:00');
-                const ate = new Date(fim.value + 'T00:00:00');
-                ate.setDate(ate.getDate()+1);
+                const de = new Date(instanteDeBrasilia(inicio.value+'T00:00:00'));
+                const diaSeguinte = new Date(fim.value+'T00:00:00Z');
+                diaSeguinte.setUTCDate(diaSeguinte.getUTCDate()+1);
+                const ate = new Date(instanteDeBrasilia(diaSeguinte.toISOString().slice(0,10)+'T00:00:00'));
                 const contagens = new Map();
                 for (let offset=0;;offset+=500) {
                     const {data,error} = await supabaseClient.from('agenda').select('id,escalas')
@@ -8930,7 +8940,7 @@ if (data.length === 0) {
                 if(!linhas.length){saida.textContent='Nenhuma participação registrada neste período.';return;}
                 saida.replaceChildren();
                 const legenda=document.createElement('p');
-                legenda.textContent='Participação na limpeza · '+de.toLocaleDateString('pt-BR')+' a '+new Date(fim.value+'T00:00:00').toLocaleDateString('pt-BR');
+                legenda.textContent='Participação na limpeza · '+de.toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA})+' a '+dataCivilOuInstanteBR(fim.value);
                 saida.append(legenda);
                 const tabela=document.createElement('table');
                 tabela.className='w-full text-sm mt-3';
@@ -8990,7 +9000,7 @@ if (data.length === 0) {
             const pageHeight = pdf.internal.pageSize.getHeight(); // 297mm
             const mLeft = 12;
             const tableWidth = 186;
-            const dataEmissao = `${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+            const dataEmissao = `${new Date().toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA})} às ${new Date().toLocaleTimeString('pt-BR', {timeZone: FUSO_BRASILIA, hour: '2-digit', minute: '2-digit'})}`;
 
             // Insere a Logo da Casa no canto superior esquerdo (ao lado do título)
             if (logoBase64) {
@@ -9137,7 +9147,7 @@ if (data.length === 0) {
 
             if (giras && giras.length > 0) {
                 giraAlvoLimpeza = giras[0];
-                const dtFmt = new Date(giraAlvoLimpeza.data_hora_inicio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+                const dtFmt = new Date(giraAlvoLimpeza.data_hora_inicio).toLocaleDateString('pt-BR', {timeZone: FUSO_BRASILIA, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
                 badge.innerHTML = `<i class="fas fa-lock-open mr-1 text-emerald-600"></i> Gira Aberta: <strong>${giraAlvoLimpeza.titulo}</strong> (${dtFmt})`;
                 badge.className = 'text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200';
                 if (subPre) subPre.textContent = `Gira: ${giraAlvoLimpeza.titulo} (${(giraAlvoLimpeza.escalas?.limpeza_pre || []).length} marcados)`;
@@ -9311,8 +9321,8 @@ if (data.length === 0) {
             .in('medium_id', ids);
 
         const hoje = new Date();
-        const anoAtual = hoje.getFullYear();
-        const mesAtual = hoje.getMonth() + 1;
+        const anoAtual = Number(civilBrasilia(hoje).slice(0,4));
+        const mesAtual = (Number(civilBrasilia(hoje).slice(5,7))-1) + 1;
         const agoraMs = hoje.getTime();
 
         const idsParaInativar = [];
