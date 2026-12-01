@@ -2145,7 +2145,7 @@ const { data: terreiros } = await supabaseClient
         cobrancasMensalidadesPendentes.clear();
         if (terreiroConfigMensalidade.mensalidades_asaas_seguras) {
             (comprovantesPendentes || []).filter(c => c.enviado_por === perfilMediumLogado.auth_id &&
-                /^pay_[a-zA-Z0-9]+$/.test(c.url_comprovante || '') && /^[0-9a-f-]{36}$/i.test(c.id)
+                /^pay_[a-zA-Z0-9]+(_[a-zA-Z0-9]+)*$/.test(c.url_comprovante || '') && /^[0-9a-f-]{36}$/i.test(c.id)
             ).forEach(c => {
                 cobrancasMensalidadesPendentes.set(c.id, c);
                 htmlGeral += `<button type="button" onclick="window.retomarMensalidadeAsaas('${c.id}')"
