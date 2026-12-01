@@ -1979,7 +1979,7 @@ const { data: terreiros } = await supabaseClient
     const btnFinalizarMensalidade = document.getElementById('btnFinalizarMensalidade');
     const msgErroMensalidade = document.getElementById('msgErroMensalidade');
     const escolhaPagamentoMensalidade = document.getElementById('escolhaPagamentoMensalidade');
-    let formaPagamentoMensalidade = 'asaas';
+    let formaPagamentoMensalidade = 'manual';
     const usarAsaasMensalidade = () => terreiroConfigMensalidade?.gateway_pagamento === 'asaas' && formaPagamentoMensalidade === 'asaas';
     document.querySelectorAll('input[name="formaPagamentoMensalidade"]').forEach(radio => {
         radio.addEventListener('change', () => {
@@ -2020,7 +2020,7 @@ const { data: terreiros } = await supabaseClient
             alert('Não foi possível carregar as opções de mensalidade: '+err.message);
             return;
         }
-        formaPagamentoMensalidade = terreiroConfigMensalidade.gateway_pagamento === 'asaas' ? 'asaas' : 'manual';
+        formaPagamentoMensalidade = 'manual';
         if (escolhaPagamentoMensalidade) escolhaPagamentoMensalidade.classList.toggle('hidden',terreiroConfigMensalidade.gateway_pagamento !== 'asaas');
         document.querySelectorAll('input[name="formaPagamentoMensalidade"]').forEach(radio => { radio.checked = radio.value === formaPagamentoMensalidade; });
         if (arquivoComprovanteMensalidade) arquivoComprovanteMensalidade.value = '';
