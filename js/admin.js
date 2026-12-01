@@ -7538,7 +7538,242 @@ window.addEventListener('DOMContentLoaded', () => {
             abaFinMensalidades.classList.add('hidden');
             carregarSelectRifasFinanceiro();
             carregarRelatorioCantinaFinanceiro();
+            carregarDoacoesEspontaneas();
+            carregarFinanceiroMensal();
         });
+    }
+
+    const anoDoacoes = document.getElementById('anoDoacoesEspontaneas');
+    const mesDoacoes = document.getElementById('mesDoacoesEspontaneas');
+    const pdfDoacoes = document.getElementById('pdfDoacoesEspontaneas');
+    const moedaDoacoes = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});
+    const mesesDoacoes = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+    let pedidoDoacoes = 0;
+    let relatorioDoacoes = null;
+
+    if (anoDoacoes && mesDoacoes && pdfDoacoes) {
+        anoDoacoes.value = civilBrasilia(new Date()).slice(0,4);
+        mesesDoacoes.forEach((nome, i) => mesDoacoes.add(new Option(nome, i+1)));
+        anoDoacoes.addEventListener('change', carregarDoacoesEspontaneas);
+        mesDoacoes.addEventListener('change', carregarDoacoesEspontaneas);
+        pdfDoacoes.addEventListener('click', async () => {
+            const relatorio = relatorioDoacoes;
+            if (!relatorio || relatorio.terreiro !== idTerreiroGlobal ||
+                relatorio.ano !== Number(anoDoacoes.value) || relatorio.mes !== Number(mesDoacoes.value)) return;
+            pdfDoacoes.disabled = true;
+            try {
+                const dados = relatorio.linhas.map(l => [l.data,l.nome,l.descricao,moedaDoacoes.format(l.centavos/100)]);
+                dados.push(['TOTAL DE DOAÇÕES ESPONTÂNEAS','','',moedaDoacoes.format(relatorio.total/100)]);
+                await window.gerarPDFReceitaMensalidades('Doações espontâneas - '+relatorio.periodo,dados,{
+                    contador:'Lançamentos',
+                    colunas:[
+                        {titulo:'Data',x:12,w:27,align:'left'},
+                        {titulo:'Doador',x:39,w:62,align:'left'},
+                        {titulo:'Descrição',x:101,w:73,align:'left'},
+                        {titulo:'Valor',x:174,w:24,align:'right'}
+                    ]
+                });
+            } catch (erro) {
+                console.error('Falha ao imprimir doações:',erro);
+                alert('Não foi possível gerar o PDF de doações.');
+            } finally {
+                pdfDoacoes.disabled = !relatorioDoacoes?.linhas.length;
+            }
+        });
+    }
+
+    const periodoFinanceiro = document.getElementById('periodoFinanceiroMensal');
+    const pdfFinanceiro = document.getElementById('pdfFinanceiroMensal');
+    const categoriasFinanceiras = ['Mensalidades','Doações espontâneas','Rifas','Cantina','Outras receitas'];
+    const estadosRepasse = {concluido:'Efetuado',solicitado:'Solicitado',processando:'Em processamento',
+        conciliacao:'Em conciliação',falhou:'Falhou',cancelado:'Cancelado',reservado:'Reservado',bloqueado:'Bloqueado'};
+    let versaoFinanceiroMensal = 0;
+    let resultadoFinanceiro = null;
+
+    function formatarDataFinanceiro(instante) {
+        return instante ? new Date(instante).toLocaleDateString('pt-BR',{timeZone:FUSO_BRASILIA}) : '—';
+    }
+
+    function detalhesRepasseFinanceiro(linha) {
+        const detalhes = linha.pix ? ['Cobrança: '+linha.pix] : [];
+        const r = linha.repasse;
+        if (r) {
+            detalhes.push('Repasse '+(estadosRepasse[r.status] || r.status)+': '+moedaDoacoes.format(Number(r.valor)));
+            if (r.id) detalhes.push('Transferência: '+r.id);
+            if (r.tipo_destino && r.final_destino) detalhes.push('Chave '+r.tipo_destino+' final '+r.final_destino);
+            if (r.atualizado_em) detalhes.push('Atualizado em '+formatarDataFinanceiro(r.atualizado_em));
+        } else if (linha.pix) detalhes.push('Repasse sem registro');
+        return detalhes.join('\n');
+    }
+
+    if (periodoFinanceiro && pdfFinanceiro) {
+        periodoFinanceiro.value = civilBrasilia(new Date()).slice(0,7);
+        periodoFinanceiro.addEventListener('change',carregarFinanceiroMensal);
+        pdfFinanceiro.addEventListener('click',async () => {
+            const relatorio = resultadoFinanceiro;
+            if (!relatorio || relatorio.periodo !== periodoFinanceiro.value || relatorio.terreiro !== idTerreiroGlobal) return;
+            const dados=[];
+            for (const grupo of relatorio.grupos) {
+                dados.push([grupo.nome,'','','',moedaDoacoes.format(grupo.total/100)]);
+                for (const l of grupo.linhas) dados.push([
+                    formatarDataFinanceiro(l.data)+'\n'+l.data_tipo,l.pessoa,l.descricao,
+                    detalhesRepasseFinanceiro(l) || '—',moedaDoacoes.format(Number(l.valor))
+                ]);
+            }
+            dados.push(['TOTAL ARRECADADO','','','',moedaDoacoes.format(relatorio.total/100)]);
+            pdfFinanceiro.disabled=true;
+            try {
+                await window.gerarPDFReceitaMensalidades('Relatório financeiro mensal - '+relatorio.titulo,dados,{
+                    contador:'Lançamentos', quantidade:relatorio.quantidade,
+                    destacarLinha:linha=>categoriasFinanceiras.includes(linha[0]) && linha[1]==='',
+                    colunas:[
+                      {titulo:'Data e origem',x:12,w:29,align:'left'},
+                      {titulo:'Pagador / doador',x:41,w:34,align:'left'},
+                      {titulo:'Lançamento',x:75,w:41,align:'left'},
+                      {titulo:'Pix e repasse',x:116,w:60,align:'left'},
+                      {titulo:'Valor',x:176,w:22,align:'right'}
+                    ]
+                });
+            } catch(erro) {
+                console.error('Falha no PDF financeiro:',erro);
+                alert('Não foi possível gerar o PDF financeiro.');
+            } finally {
+                pdfFinanceiro.disabled=!resultadoFinanceiro?.quantidade;
+            }
+        });
+    }
+
+    async function carregarFinanceiroMensal() {
+        const lista = document.getElementById('listaFinanceiroMensal');
+        const totalEl = document.getElementById('totalFinanceiroMensal');
+        if (!lista || !periodoFinanceiro || !idTerreiroGlobal) return;
+        const versao = ++versaoFinanceiroMensal;
+        const terreiro = idTerreiroGlobal;
+        const periodo = periodoFinanceiro.value;
+        resultadoFinanceiro = null;
+        pdfFinanceiro.disabled = true;
+        totalEl.textContent = 'Total arrecadado: —';
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo) || !periodoFinanceiro.checkValidity()) {
+            lista.textContent='Informe um mês válido.';
+            return;
+        }
+        lista.textContent='Carregando arrecadação…';
+        const [ano,mes]=periodo.split('-').map(Number);
+        try {
+            const {data,error}=await supabaseClient.rpc('relatorio_arrecadacao_mensal',{p_terreiro:terreiro,p_ano:ano,p_mes:mes});
+            if (versao!==versaoFinanceiroMensal || terreiro!==idTerreiroGlobal) return;
+            if (error) throw error;
+            const linhas=data || [];
+            const grupos=categoriasFinanceiras.map(nome=>{
+                const itens=linhas.filter(l=>l.categoria===nome);
+                return {nome,linhas:itens,total:itens.reduce((total,l)=>total+Math.round(Number(l.valor)*100),0)};
+            }).filter(grupo=>grupo.linhas.length);
+            const total=grupos.reduce((total,g)=>total+g.total,0);
+            resultadoFinanceiro={terreiro,periodo,grupos,total,quantidade:linhas.length,titulo:mesesDoacoes[mes-1]+'/'+ano};
+            totalEl.textContent='Total arrecadado: '+moedaDoacoes.format(total/100);
+            lista.replaceChildren();
+            if (!linhas.length) lista.textContent='Nenhuma entrada confirmada neste mês.';
+            for (const grupo of grupos) {
+                const bloco=document.createElement('details');
+                bloco.className='rounded-xl border border-gray-200 bg-gray-50 overflow-hidden';
+                bloco.open=true;
+                const sumario=document.createElement('summary');
+                sumario.className='p-3 cursor-pointer font-bold text-sm';
+                sumario.textContent=grupo.nome+' · '+moedaDoacoes.format(grupo.total/100);
+                bloco.append(sumario);
+                grupo.linhas.forEach(l=>{
+                    const item=document.createElement('div');
+                    item.className='border-t border-gray-200 p-3 bg-white text-xs space-y-1';
+                    const titulo=document.createElement('p');
+                    titulo.className='font-bold text-gray-800';
+                    titulo.textContent=formatarDataFinanceiro(l.data)+' · '+l.pessoa+' · '+moedaDoacoes.format(Number(l.valor));
+                    const descricao=document.createElement('p');
+                    descricao.textContent=l.descricao+' · '+l.data_tipo;
+                    item.append(titulo,descricao);
+                    const texto=detalhesRepasseFinanceiro(l);
+                    if (texto) {
+                        const repasse=document.createElement('p');
+                        repasse.className='text-gray-600 whitespace-pre-line break-words';
+                        repasse.textContent=texto;
+                        item.append(repasse);
+                    }
+                    bloco.append(item);
+                });
+                lista.append(bloco);
+            }
+            pdfFinanceiro.disabled=!linhas.length;
+        } catch(erro) {
+            if (versao!==versaoFinanceiroMensal || terreiro!==idTerreiroGlobal) return;
+            console.error('Falha no relatório financeiro mensal:',erro);
+            lista.textContent='Não foi possível carregar o relatório financeiro.';
+        }
+    }
+
+    async function carregarDoacoesEspontaneas() {
+        const tbody = document.getElementById('listaDoacoesEspontaneas');
+        const totalEl = document.getElementById('totalDoacoesEspontaneas');
+        if (!tbody || !idTerreiroGlobal) return;
+        const versao = ++pedidoDoacoes;
+        const terreiro = idTerreiroGlobal;
+        const ano = Number(anoDoacoes.value), mes = Number(mesDoacoes.value);
+        const mensagem = texto => {
+            const td = tbody.insertRow().insertCell();
+            td.colSpan = 4;
+            td.className = 'p-6 text-center text-gray-600';
+            td.textContent = texto;
+        };
+        relatorioDoacoes = null;
+        pdfDoacoes.disabled = true;
+        totalEl.textContent = 'Total: —';
+        tbody.replaceChildren();
+        if (!anoDoacoes.checkValidity() || ano < 1900 || ano > 2200) {
+            mensagem('Informe um ano entre 1900 e 2200.');
+            return;
+        }
+        mensagem('Carregando doações…');
+        try {
+            const dataLimite = (a,m) => instanteDeBrasilia(a+'-'+String(m).padStart(2,'0')+'-01T00:00:00');
+            const inicio = dataLimite(ano,mes || 1);
+            const fim = mes === 0 || mes === 12 ? dataLimite(ano+1,1) : dataLimite(ano,mes+1);
+            const linhas = [];
+            const tamanho = 200;
+            for (let offset=0; ; offset+=tamanho) {
+                const {data,error} = await supabaseClient.from('caixa_terreiro')
+                    .select('id,data_transacao,pagador_nome,descricao,valor')
+                    .eq('terreiro_id',terreiro).eq('tipo_transacao','DOACAO').eq('status','pago')
+                    .like('descricao','Doação espontânea%')
+                    .gte('data_transacao',inicio).lt('data_transacao',fim)
+                    .order('data_transacao',{ascending:false}).order('id',{ascending:false})
+                    .range(offset,offset+tamanho-1);
+                if (versao !== pedidoDoacoes || terreiro !== idTerreiroGlobal) return;
+                if (error) throw error;
+                for (const item of data || []) linhas.push({
+                    data: new Date(item.data_transacao).toLocaleDateString('pt-BR',{timeZone:FUSO_BRASILIA}),
+                    nome:item.pagador_nome || '—', descricao:item.descricao,
+                    centavos:Math.round(Number(item.valor)*100)
+                });
+                if (!data || data.length<tamanho) break;
+            }
+            const total = linhas.reduce((soma,item)=>soma+item.centavos,0);
+            relatorioDoacoes = {terreiro,ano,mes,linhas,total,periodo:mes ? mesesDoacoes[mes-1]+'/'+ano : String(ano)};
+            tbody.replaceChildren();
+            if (!linhas.length) mensagem('Nenhuma doação espontânea neste período.');
+            for (const item of linhas) {
+                const linha = tbody.insertRow();
+                [item.data,item.nome,item.descricao,moedaDoacoes.format(item.centavos/100)].forEach((valor,i)=>{
+                    const celula = linha.insertCell();
+                    celula.className = i===3 ? 'p-2 text-right font-bold text-green-700 whitespace-nowrap' : 'p-2 text-gray-800';
+                    celula.textContent = valor;
+                });
+            }
+            totalEl.textContent = 'Total: '+moedaDoacoes.format(total/100);
+            pdfDoacoes.disabled = !linhas.length;
+        } catch (erro) {
+            if (versao !== pedidoDoacoes) return;
+            console.error('Falha ao consultar doações:',erro);
+            tbody.replaceChildren();
+            mensagem('Não foi possível carregar as doações.');
+        }
     }
 
     async function carregarRelatorioCantinaFinanceiro() {
@@ -9406,15 +9641,16 @@ if (data.length === 0) {
 }
 })();
 
-function desenharReceitaMensalidadesPDF(pdf, titulo, dados, nomeCasa, logo) {
+function desenharReceitaMensalidadesPDF(pdf, titulo, dados, nomeCasa, logo, layout = {}) {
     const limpar = s => String(s ?? '-').replace(/[–—]/g, '-').replace(/\u00a0/g, ' ');
-    const cols = [
+    const cols = layout.colunas || [
         {titulo:'Médium', x:12, w:45, align:'left'},
         {titulo:'Grau', x:57, w:16, align:'center'},
         {titulo:'Data / Referência', x:73, w:35, align:'center'},
         {titulo:'Origem / Detalhe do pagamento', x:108, w:68, align:'left'},
         {titulo:'Valor', x:176, w:22, align:'right'}
     ];
+    const indiceValor = cols.length - 1;
     const registros = dados.slice(0,-1);
     const total = dados[dados.length-1];
     const emitido = new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -9430,7 +9666,7 @@ function desenharReceitaMensalidadesPDF(pdf, titulo, dados, nomeCasa, logo) {
         const tituloLinhas=pdf.splitTextToSize(limpar(titulo),textoLargura);
         pdf.text(tituloLinhas,textoX,y);y+=tituloLinhas.length*4.2+2;
         pdf.setFontSize(8);pdf.setTextColor(100,116,139);
-        pdf.text(`Emitido em: ${emitido} | Pagantes: ${registros.length}`,textoX,y);y=Math.max(y+4,logo?30:0);
+        pdf.text(`Emitido em: ${emitido} | ${layout.contador || "Pagantes"}: ${layout.quantidade ?? registros.length}`,textoX,y);y=Math.max(y+4,logo?30:0);
         pdf.setDrawColor(37,99,235);pdf.setLineWidth(.5);pdf.line(12,y,198,y);y+=4;
         pdf.setFont('helvetica','bold');pdf.setFontSize(8);pdf.setTextColor(30,41,59);
         pdf.setFillColor(241,245,249);pdf.setDrawColor(203,213,225);pdf.setLineWidth(.2);pdf.rect(12,y,186,12,'FD');
@@ -9440,6 +9676,7 @@ function desenharReceitaMensalidadesPDF(pdf, titulo, dados, nomeCasa, logo) {
     let y=cabecalho();
     registros.forEach((r,index)=>{
         pdf.setFont('helvetica','normal');pdf.setFontSize(8);
+        const destaque = layout.destacarLinha?.(r) === true;
         const dataOriginal=limpar(r[2]);
         const partes=dataOriginal.match(/^(\d{2}\/\d{2}\/\d{4})\s*-\s*(.*)$/);
         let dataFormatada=dataOriginal;
@@ -9451,16 +9688,16 @@ function desenharReceitaMensalidadesPDF(pdf, titulo, dados, nomeCasa, logo) {
                 origem.startsWith('Enviado')?'Enviado em':origem;
             dataFormatada=rotulo+'\n'+partes[1];
         }
-        const celulas=cols.map((c,i)=>pdf.splitTextToSize(i===2?dataFormatada:limpar(r[i]),c.w-4));
+        const celulas=cols.map((c,i)=>pdf.splitTextToSize(!layout.colunas && i===2?dataFormatada:limpar(r[i]),c.w-4));
         let offset=0;
         const linhas=Math.max(...celulas.map(c=>c.length),1);
         while(offset<linhas){
             let capacidade=Math.floor((272-y-4)/4);
             if(capacidade<1 || (offset===0 && linhas*4+4>272-y && linhas*4+4<=220)) {pdf.addPage();y=cabecalho();capacidade=Math.floor((272-y-4)/4);}
             const n=Math.min(linhas-offset,capacidade),altura=n*4+4;
-            pdf.setFillColor(...(index%2?[248,250,252]:[255,255,255]));pdf.setDrawColor(203,213,225);pdf.setLineWidth(.2);pdf.rect(12,y,186,altura,'FD');
+            pdf.setFillColor(...(destaque?[226,232,240]:index%2?[248,250,252]:[255,255,255]));pdf.setDrawColor(203,213,225);pdf.setLineWidth(.2);pdf.rect(12,y,186,altura,'FD');
             cols.forEach((c,i)=>{
-                pdf.line(c.x,y,c.x,y+altura);pdf.setFont('helvetica',i===4?'bold':'normal');pdf.setFontSize(8);pdf.setTextColor(...(i===4?[22,101,52]:[51,65,85]));
+                pdf.line(c.x,y,c.x,y+altura);pdf.setFont('helvetica',i===indiceValor || destaque?'bold':'normal');pdf.setFontSize(8);pdf.setTextColor(...(i===indiceValor?[22,101,52]:[51,65,85]));
                 const linhasCelula=celulas[i].slice(offset,offset+n);
                 if(linhasCelula.length)pdf.text(linhasCelula,c.align==='left'?c.x+2:c.align==='right'?c.x+c.w-2:c.x+c.w/2,y+4.5,{align:c.align});
             });
@@ -9470,7 +9707,7 @@ function desenharReceitaMensalidadesPDF(pdf, titulo, dados, nomeCasa, logo) {
     if(y+12>272){pdf.addPage();y=cabecalho();}
     pdf.setFillColor(240,253,244);pdf.setDrawColor(187,247,208);pdf.rect(12,y,186,10,'FD');
     pdf.setFont('helvetica','bold');pdf.setFontSize(9);pdf.setTextColor(22,101,52);
-    pdf.text(limpar(total[0]),15,y+6.5);pdf.text(limpar(total[4]),196,y+6.5,{align:'right'});
+    pdf.text(limpar(total[0]),15,y+6.5);pdf.text(limpar(total[indiceValor]),196,y+6.5,{align:'right'});
     const pages=pdf.internal.getNumberOfPages();
     for(let p=1;p<=pages;p++){
         pdf.setPage(p);pdf.setFont('helvetica','normal');pdf.setFontSize(7);pdf.setTextColor(100,100,100);
@@ -9479,7 +9716,7 @@ function desenharReceitaMensalidadesPDF(pdf, titulo, dados, nomeCasa, logo) {
     }
 }
 
-window.gerarPDFReceitaMensalidades = async (titulo, dados) => {
+window.gerarPDFReceitaMensalidades = async (titulo, dados, layout) => {
     let logo=null;
     if(logoTerreiroGlobal){
         logo=await new Promise(resolve=>{
@@ -9491,6 +9728,6 @@ window.gerarPDFReceitaMensalidades = async (titulo, dados) => {
     }
     return html2pdf().set({margin:10,filename:titulo.replace(/\s+/g,'_')+'.pdf',jsPDF:{unit:'mm',format:'a4',orientation:'portrait'}})
         .from(document.createElement('div')).toPdf().get('pdf').then(pdf=>{
-            desenharReceitaMensalidadesPDF(pdf,titulo,dados,nomeTerreiroGlobal || 'Templo',logo);
+            desenharReceitaMensalidadesPDF(pdf,titulo,dados,nomeTerreiroGlobal || 'Templo',logo,layout);
         }).save();
 };
