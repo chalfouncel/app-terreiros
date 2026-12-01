@@ -7539,7 +7539,6 @@ window.addEventListener('DOMContentLoaded', () => {
             carregarSelectRifasFinanceiro();
             carregarRelatorioCantinaFinanceiro();
             carregarDoacoesEspontaneas();
-            carregarFinanceiroMensal();
         });
     }
 
@@ -7587,8 +7586,6 @@ window.addEventListener('DOMContentLoaded', () => {
     const categoriasFinanceiras = ['Mensalidades','Doações espontâneas','Rifas','Cantina','Outras receitas'];
     const estadosRepasse = {concluido:'Efetuado',solicitado:'Solicitado',processando:'Em processamento',
         conciliacao:'Em conciliação',falhou:'Falhou',cancelado:'Cancelado',reservado:'Reservado',bloqueado:'Bloqueado'};
-    let versaoFinanceiroMensal = 0;
-    let resultadoFinanceiro = null;
 
     function formatarDataFinanceiro(instante) {
         return instante ? new Date(instante).toLocaleDateString('pt-BR',{timeZone:FUSO_BRASILIA}) : '—';
@@ -7609,21 +7606,27 @@ window.addEventListener('DOMContentLoaded', () => {
 
     if (periodoFinanceiro && pdfFinanceiro) {
         periodoFinanceiro.value = civilBrasilia(new Date()).slice(0,7);
-        periodoFinanceiro.addEventListener('change',carregarFinanceiroMensal);
+        const status = document.getElementById('statusFinanceiroMensal');
+        periodoFinanceiro.addEventListener('change', () => { status.textContent = ''; });
         pdfFinanceiro.addEventListener('click',async () => {
-            const relatorio = resultadoFinanceiro;
-            if (!relatorio || relatorio.periodo !== periodoFinanceiro.value || relatorio.terreiro !== idTerreiroGlobal) return;
-            const dados=[];
-            for (const grupo of relatorio.grupos) {
+            pdfFinanceiro.disabled = true;
+            periodoFinanceiro.disabled = true;
+            status.textContent = 'Preparando PDF…';
+            try {
+                const relatorio = await consultarFinanceiroMensal();
+                if (!relatorio.quantidade) {
+                    status.textContent = 'Nenhuma entrada confirmada neste mês.';
+                    return;
+                }
+                const dados=[];
+                for (const grupo of relatorio.grupos) {
                 dados.push([grupo.nome,'','','',moedaDoacoes.format(grupo.total/100)]);
                 for (const l of grupo.linhas) dados.push([
                     formatarDataFinanceiro(l.data)+'\n'+l.data_tipo,l.pessoa,l.descricao,
                     detalhesRepasseFinanceiro(l) || '—',moedaDoacoes.format(Number(l.valor))
                 ]);
-            }
-            dados.push(['TOTAL ARRECADADO','','','',moedaDoacoes.format(relatorio.total/100)]);
-            pdfFinanceiro.disabled=true;
-            try {
+                }
+                dados.push(['TOTAL ARRECADADO','','','',moedaDoacoes.format(relatorio.total/100)]);
                 await window.gerarPDFReceitaMensalidades('Relatório financeiro mensal - '+relatorio.titulo,dados,{
                     contador:'Lançamentos', quantidade:relatorio.quantidade,
                     destacarLinha:linha=>categoriasFinanceiras.includes(linha[0]) && linha[1]==='',
@@ -7635,79 +7638,34 @@ window.addEventListener('DOMContentLoaded', () => {
                       {titulo:'Valor',x:176,w:22,align:'right'}
                     ]
                 });
+                status.textContent = '';
             } catch(erro) {
                 console.error('Falha no PDF financeiro:',erro);
-                alert('Não foi possível gerar o PDF financeiro.');
+                status.textContent = erro.message || 'Não foi possível gerar o PDF financeiro.';
             } finally {
-                pdfFinanceiro.disabled=!resultadoFinanceiro?.quantidade;
+                periodoFinanceiro.disabled = false;
+                pdfFinanceiro.disabled = false;
             }
         });
     }
 
-    async function carregarFinanceiroMensal() {
-        const lista = document.getElementById('listaFinanceiroMensal');
-        const totalEl = document.getElementById('totalFinanceiroMensal');
-        if (!lista || !periodoFinanceiro || !idTerreiroGlobal) return;
-        const versao = ++versaoFinanceiroMensal;
+    async function consultarFinanceiroMensal() {
         const terreiro = idTerreiroGlobal;
         const periodo = periodoFinanceiro.value;
-        resultadoFinanceiro = null;
-        pdfFinanceiro.disabled = true;
-        totalEl.textContent = 'Total arrecadado: —';
-        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo) || !periodoFinanceiro.checkValidity()) {
-            lista.textContent='Informe um mês válido.';
-            return;
+        if (!terreiro || !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo) || !periodoFinanceiro.checkValidity()) {
+            throw new Error('Selecione um mês válido.');
         }
-        lista.textContent='Carregando arrecadação…';
         const [ano,mes]=periodo.split('-').map(Number);
-        try {
-            const {data,error}=await supabaseClient.rpc('relatorio_arrecadacao_mensal',{p_terreiro:terreiro,p_ano:ano,p_mes:mes});
-            if (versao!==versaoFinanceiroMensal || terreiro!==idTerreiroGlobal) return;
-            if (error) throw error;
-            const linhas=data || [];
-            const grupos=categoriasFinanceiras.map(nome=>{
-                const itens=linhas.filter(l=>l.categoria===nome);
-                return {nome,linhas:itens,total:itens.reduce((total,l)=>total+Math.round(Number(l.valor)*100),0)};
-            }).filter(grupo=>grupo.linhas.length);
-            const total=grupos.reduce((total,g)=>total+g.total,0);
-            resultadoFinanceiro={terreiro,periodo,grupos,total,quantidade:linhas.length,titulo:mesesDoacoes[mes-1]+'/'+ano};
-            totalEl.textContent='Total arrecadado: '+moedaDoacoes.format(total/100);
-            lista.replaceChildren();
-            if (!linhas.length) lista.textContent='Nenhuma entrada confirmada neste mês.';
-            for (const grupo of grupos) {
-                const bloco=document.createElement('details');
-                bloco.className='rounded-xl border border-gray-200 bg-gray-50 overflow-hidden';
-                bloco.open=true;
-                const sumario=document.createElement('summary');
-                sumario.className='p-3 cursor-pointer font-bold text-sm';
-                sumario.textContent=grupo.nome+' · '+moedaDoacoes.format(grupo.total/100);
-                bloco.append(sumario);
-                grupo.linhas.forEach(l=>{
-                    const item=document.createElement('div');
-                    item.className='border-t border-gray-200 p-3 bg-white text-xs space-y-1';
-                    const titulo=document.createElement('p');
-                    titulo.className='font-bold text-gray-800';
-                    titulo.textContent=formatarDataFinanceiro(l.data)+' · '+l.pessoa+' · '+moedaDoacoes.format(Number(l.valor));
-                    const descricao=document.createElement('p');
-                    descricao.textContent=l.descricao+' · '+l.data_tipo;
-                    item.append(titulo,descricao);
-                    const texto=detalhesRepasseFinanceiro(l);
-                    if (texto) {
-                        const repasse=document.createElement('p');
-                        repasse.className='text-gray-600 whitespace-pre-line break-words';
-                        repasse.textContent=texto;
-                        item.append(repasse);
-                    }
-                    bloco.append(item);
-                });
-                lista.append(bloco);
-            }
-            pdfFinanceiro.disabled=!linhas.length;
-        } catch(erro) {
-            if (versao!==versaoFinanceiroMensal || terreiro!==idTerreiroGlobal) return;
-            console.error('Falha no relatório financeiro mensal:',erro);
-            lista.textContent='Não foi possível carregar o relatório financeiro.';
-        }
+        const {data,error}=await supabaseClient.rpc('relatorio_arrecadacao_mensal',{p_terreiro:terreiro,p_ano:ano,p_mes:mes});
+        if (error) throw new Error('Não foi possível consultar as entradas do mês.');
+        if (terreiro !== idTerreiroGlobal) throw new Error('A casa selecionada mudou. Tente novamente.');
+        const linhas=data || [];
+        const grupos=categoriasFinanceiras.map(nome=>{
+            const itens=linhas.filter(l=>l.categoria===nome);
+            return {nome,linhas:itens,total:itens.reduce((total,l)=>total+Math.round(Number(l.valor)*100),0)};
+        }).filter(grupo=>grupo.linhas.length);
+        const total=grupos.reduce((total,g)=>total+g.total,0);
+        return {grupos,total,quantidade:linhas.length,titulo:mesesDoacoes[mes-1]+'/'+ano};
     }
 
     async function carregarDoacoesEspontaneas() {
