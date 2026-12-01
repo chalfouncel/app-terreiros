@@ -148,6 +148,36 @@
         }
     }
 </style>
+
+<style>
+    @media (min-width: 768px) {
+        #quadroHistoricoValidacoes {
+            border-collapse: separate;
+            border-spacing: 0 7px;
+            background-color: #e9eef4;
+            padding: 0 8px 2px;
+        }
+        #tabelaComprovantesHistorico > tr > td {
+            border-top: 1px solid #a8b6c6;
+            border-bottom: 1px solid #a8b6c6;
+            background-color: #fff;
+        }
+        #tabelaComprovantesHistorico > tr:hover > td {
+            background-color: #f8fafc;
+        }
+        #tabelaComprovantesHistorico > tr > td:first-child {
+            border-left: 1px solid #a8b6c6;
+            border-radius: 9px 0 0 9px;
+        }
+        #tabelaComprovantesHistorico > tr > td:last-child {
+            border-right: 1px solid #a8b6c6;
+            border-radius: 0 9px 9px 0;
+        }
+        #tabelaComprovantesHistorico > tr > td:only-child {
+            border-radius: 9px;
+        }
+    }
+</style>
 </head>
     <body class="min-h-screen flex flex-col transition-colors duration-300">
     
@@ -1240,7 +1270,7 @@
                             </div>
                         </div>
                         <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
-                            <table class="w-full text-left border-collapse">
+                            <table id="quadroHistoricoValidacoes" class="w-full text-left border-collapse">
                                 <thead class="hidden md:table-header-group sticky top-0 bg-gray-100 shadow-sm z-10">
                                     <tr class="border-b border-gray-200">
                                         <th class="p-3 text-[11px] font-bold text-gray-600 uppercase">Validado em</th>
