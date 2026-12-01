@@ -1013,49 +1013,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                             abrirCartelaAdmin(window.rifaAtivaId, tituloAtual, qtdNum, item.valor);
                         }
                     } else if (w.comprovanteAtualId) {
-                        const { data: comp, error: errComp } = await supabaseClient
-                            .from('comprovantes_mensalidade')
-                            .select('detalhes_pagamento')
-                            .eq('id', w.comprovanteAtualId)
-                            .eq('terreiro_id', idTerreiroGlobal)
-                            .single();
-
-                        if (errComp) throw errComp;
-
-                        let upserts = [];
-                        if (comp.detalhes_pagamento && Array.isArray(comp.detalhes_pagamento)) {
-                            comp.detalhes_pagamento.forEach(det => {
-                                if (det.meses && Array.isArray(det.meses)) {
-                                    det.meses.forEach(mes => {
-                                        upserts.push({
-                                            medium_id: det.medium_id,
-                                            mes: mes,
-                                            ano: det.ano,
-                                            pago: true,
-                                            isento: false,
-                                            origem: 'pix_sistema'
-                                        });
-                                    });
-                                }
-                            });
-                        }
-
-                        if (upserts.length > 0) {
-                            const { error: errUpsert } = await supabaseClient
-                                .from('financeiro')
-                                .upsert(upserts, { onConflict: 'medium_id,mes,ano' });
-                            if (errUpsert) throw errUpsert;
-                        }
-
-                        const { error: errStatus } = await supabaseClient
-                            .from('comprovantes_mensalidade')
-                            .update({ status: 'aprovado', data_analise: new Date().toISOString() })
-                            .eq('id', window.comprovanteAtualId)
-                            .eq('terreiro_id', idTerreiroGlobal);
-                        if (errStatus) throw errStatus;
-
+                        const excedente = await registrarPixManualNoValidador(w.comprovanteAtualId, false);
                         window.registrarTimestampValidacaoLocal(`comp_${window.comprovanteAtualId}`);
-                        alert("✅ Comprovante aprovado com sucesso! Baixas realizadas.");
+                        alert(excedente > 0 ? 'Mensalidade aprovada e excedente registrado como doação.' : 'Comprovante aprovado com sucesso.');
                         window.fecharModalVerComprovante();
                         carregarValidadorPagamentos();
                     }
@@ -2297,7 +2257,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                         corBorda = 'border-t-yellow-400';
                         iconeCard = '<i class="fas fa-file-invoice text-yellow-500 mr-1.5"></i>';
                         const subtituloSeguro = String(item.resumoSubtituloModal || item.nomeExibicao).replace(/'/g, "\\'");
-                        btnAcao = `<button onclick="abrirModalVerComprovante('${item.id}', '${item.extra.url_comprovante}', '${subtituloSeguro} — Total: ${valFmt}')" class="w-full bg-gray-800 hover:bg-gray-900 active:scale-95 text-white font-bold py-2 px-3 rounded-xl shadow-sm transition text-xs flex justify-center items-center gap-2">
+                        btnAcao = `<button onclick="abrirModalVerComprovante('${item.id}', '${item.extra.url_comprovante}', '${subtituloSeguro} — Total: ${valFmt}', ${Number(item.valor) || 0})" class="w-full bg-gray-800 hover:bg-gray-900 active:scale-95 text-white font-bold py-2 px-3 rounded-xl shadow-sm transition text-xs flex justify-center items-center gap-2">
                             <i class="fas fa-search"></i> Analisar Comprovante
                         </button>`;
                     } else if (item.tipoObj === 'rifa_comprovante') {
@@ -2624,10 +2584,85 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             } catch (e) { return 0; }
         };
 
-        window.visualizarAnexoSomenteLeitura = (url, titulo) => {
+        const blocoValorPix = document.getElementById('blocoValorPixMensalidade');
+        const campoValorPix = document.getElementById('valorPixMensalidade');
+        const resumoValorPix = document.getElementById('resumoValorPixMensalidade');
+        const btnDoacaoRetroativa = document.getElementById('registrarDoacaoRetroativa');
+        let contextoValorPix = null;
+        const brl = centavos => (centavos / 100).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
+
+        function centavosInformadosPix(valor) {
+            const texto = String(valor).trim().replace(',', '.');
+            if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(texto)) return null;
+            const [inteiro, decimal = ''] = texto.split('.');
+            return Number(inteiro) * 100 + Number(decimal.padEnd(2,'0'));
+        }
+
+        function atualizarResumoValorPix() {
+            if (!contextoValorPix) return;
+            const pago = centavosInformadosPix(campoValorPix.value);
+            const esperado = contextoValorPix.esperado;
+            const diferenca = pago === null ? null : pago - esperado;
+            resumoValorPix.textContent = diferenca === null ? 'Informe o valor mostrado no comprovante.'
+                : diferenca < 0 ? `Mensalidade: ${brl(esperado)} · Faltam ${brl(-diferenca)}`
+                : `Mensalidade: ${brl(esperado)} · Doação espontânea: ${brl(diferenca)}`;
+            btnDoacaoRetroativa.disabled = !(diferenca > 0);
+            if (!contextoValorPix.retroativo) {
+                document.getElementById('btnAprovarModal').textContent = diferenca > 0
+                    ? 'Aprovar e registrar doação' : 'Aprovar baixa';
+            }
+        }
+
+        function configurarValorPix(id, valor, retroativo) {
+            const esperado = Math.round(Number(valor) * 100);
+            contextoValorPix = id && esperado > 0 ? {id, esperado, retroativo} : null;
+            blocoValorPix?.classList.toggle('hidden', !contextoValorPix);
+            if (!contextoValorPix) {
+                const btn = document.getElementById('btnAprovarModal');
+                if (btn) btn.textContent = 'Aprovar baixa';
+                return;
+            }
+            campoValorPix.value = (esperado / 100).toFixed(2).replace('.', ',');
+            btnDoacaoRetroativa.classList.toggle('hidden', !retroativo);
+            atualizarResumoValorPix();
+        }
+
+        async function registrarPixManualNoValidador(id, retroativo) {
+            if (contextoValorPix?.id !== id || contextoValorPix.retroativo !== retroativo)
+                throw new Error('Reabra o comprovante e confira o valor pago.');
+            const pago = centavosInformadosPix(campoValorPix.value);
+            const saldo = pago === null ? null : pago - contextoValorPix.esperado;
+            if (saldo === null || saldo < 0 || (retroativo && saldo === 0))
+                throw new Error('Confira o total do Pix. Para registrar uma doação, informe um excedente.');
+            const { data, error } = await supabaseClient.rpc('registrar_pix_manual_mensalidade', {
+                p_comprovante: id, p_terreiro: idTerreiroGlobal, p_valor_pix: pago / 100, p_retroativo: retroativo
+            });
+            if (error) throw error;
+            return Number(data);
+        }
+
+        campoValorPix?.addEventListener('input', atualizarResumoValorPix);
+        btnDoacaoRetroativa?.addEventListener('click', async () => {
+            const id = contextoValorPix?.id;
+            if (!id || !confirm('Registrar o excedente deste comprovante como doação à casa?')) return;
+            btnDoacaoRetroativa.disabled = true;
+            try {
+                await registrarPixManualNoValidador(id, true);
+                window.fecharModalVerComprovante();
+                await carregarHistoricoComprovantes();
+                alert('Doação espontânea registrada no caixa.');
+            } catch (erro) {
+                alert(erro.message);
+            } finally {
+                atualizarResumoValorPix();
+            }
+        });
+
+        window.visualizarAnexoSomenteLeitura = (url, titulo, idMensalidade, esperado) => {
             if (!url) return;
             window.abrirModalVerComprovante(null, url, titulo);
             document.getElementById('modalComprovanteAcoes')?.classList.add('hidden');
+            if (idMensalidade) configurarValorPix(idMensalidade, esperado, true);
         };
 
         async function carregarHistoricoComprovantes() {
@@ -2687,6 +2722,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                         subPagadorHtml: subPagador,
                         detalheHtml: blocosDetalhe.length > 0 ? blocosDetalhe.join('<br>') : 'Mensalidade avulsa',
                         valor: comp.valor_total,
+                        idPixManual: comp.status === 'aprovado' && /^[0-9a-f-]{36}$/i.test(comp.id) ? comp.id : null,
                         status: comp.status,
                         comprovanteUrl: comp.url_comprovante && String(comp.url_comprovante).startsWith('http') ? comp.url_comprovante : null,
                         dataExibicao: comp.data_analise || (tsLocal ? new Date(Number(tsLocal)).toISOString() : comp.data_envio),
@@ -2771,7 +2807,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
 
                     const nomeSafe = String(item.nomePrincipal).replace(/'/g, "\\'");
                     const btnVerAnexo = item.comprovanteUrl
-                        ? `<button type="button" onclick="window.visualizarAnexoSomenteLeitura('${item.comprovanteUrl}', '${nomeSafe} - ${valFmt}')" class="mt-1 md:mt-0 md:ml-1.5 text-[10px] bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold px-2.5 py-1 rounded-lg border border-gray-300 transition active:scale-95 inline-flex items-center gap-1" title="Reabrir Comprovante">
+                        ? `<button type="button" onclick="window.visualizarAnexoSomenteLeitura('${item.comprovanteUrl}', '${nomeSafe} - ${valFmt}', ${item.idPixManual ? `'${item.idPixManual}'` : 'null'}, ${Number(item.valor) || 0})" class="mt-1 md:mt-0 md:ml-1.5 text-[10px] bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold px-2.5 py-1 rounded-lg border border-gray-300 transition active:scale-95 inline-flex items-center gap-1" title="Reabrir Comprovante">
                                <i class="fas fa-receipt text-tema-primaria"></i> Ver PIX
                            </button>`
                         : '';
@@ -2897,7 +2933,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             });
         };
             
-        window.abrirModalVerComprovante = (id, url, subtitulo) => {
+        window.abrirModalVerComprovante = (id, url, subtitulo, esperado) => {
+            configurarValorPix(id, esperado, false);
             window.comprovanteAtualId = id;
             window.comprovanteRifaItemAtual = null;
             document.getElementById('modalComprovanteSubtitulo').textContent = subtitulo;
@@ -2932,6 +2969,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
         };
 
         window.abrirModalComprovante = (item) => {
+            configurarValorPix(null);
             window.comprovanteAtualId = null;
             window.comprovanteRifaItemAtual = item;
             const valFmt = Number(item.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -6388,57 +6426,11 @@ window.toggleIsentoMes = async (event, mediumId, mes, ano, bloqueado) => {
 };
 
 window.aprovarComprovante = async (comprovanteId) => {
-    if (!confirm("Aprovar este comprovante? Os meses associados serão marcados como pagos e o documento será arquivado.")) return;
-
-    try {
-        const { data: comp, error: errComp } = await supabaseClient
-            .from('comprovantes_mensalidade')
-            .select('detalhes_pagamento')
-            .eq('id', comprovanteId)
-            .eq('terreiro_id', idTerreiroGlobal)
-            .single();
-
-        if (errComp) throw errComp;
-
-        let upserts = [];
-        if (comp.detalhes_pagamento && Array.isArray(comp.detalhes_pagamento)) {
-            comp.detalhes_pagamento.forEach(det => {
-                if (det.meses && Array.isArray(det.meses)) {
-                    det.meses.forEach(mes => {
-                        upserts.push({
-                            medium_id: det.medium_id,
-                            mes: mes,
-                            ano: det.ano,
-                            pago: true,
-                            isento: false,
-                            origem: 'pix_sistema'
-                        });
-                    });
-                }
-            });
-        }
-
-        if (upserts.length > 0) {
-            const { error: errUpsert } = await supabaseClient
-                .from('financeiro')
-                .upsert(upserts, { onConflict: 'medium_id,mes,ano' });
-            if (errUpsert) throw errUpsert;
-        }
-
-        const { error: errStatus } = await supabaseClient
-            .from('comprovantes_mensalidade')
-            .update({ status: 'aprovado', data_analise: new Date().toISOString() })
-            .eq('id', comprovanteId)
-            .eq('terreiro_id', idTerreiroGlobal);
-        if (errStatus) throw errStatus;
-
-        alert("Comprovante aprovado com sucesso! Baixas realizadas.");
-        if(typeof window.carregarValidadorPagamentos === 'function') window.carregarValidadorPagamentos();
-
-    } catch (err) {
-        console.error(err);
-        alert("Erro ao aprovar comprovante: " + err.message);
-    }
+    const { data, error } = await supabaseClient.from('comprovantes_mensalidade')
+        .select('url_comprovante,valor_total').eq('id',comprovanteId)
+        .eq('terreiro_id',idTerreiroGlobal).eq('status','pendente').single();
+    if (error) return alert('Erro ao abrir o comprovante: '+error.message);
+    window.abrirModalVerComprovante(comprovanteId,data.url_comprovante,'Mensalidade',data.valor_total);
 };
 
 window.rejeitarComprovante = async (comprovanteId) => {
