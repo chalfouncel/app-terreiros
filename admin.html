@@ -2620,6 +2620,12 @@
                     <img id="imgComprovante" class="hidden max-w-full max-h-full object-contain relative z-10 rounded shadow-md" src="" onload="document.getElementById('loaderComprovante').classList.add('hidden')">
                 </div>
                 
+                <div id="blocoValorPixMensalidade" class="hidden px-4 py-3 border-t bg-white shrink-0 space-y-2">
+                    <label for="valorPixMensalidade" class="block text-xs font-bold text-gray-800">Valor total pago no Pix (R$)</label>
+                    <input id="valorPixMensalidade" inputmode="decimal" autocomplete="off" class="w-full max-w-xs border border-gray-300 rounded-lg p-2 text-sm" aria-describedby="resumoValorPixMensalidade">
+                    <p id="resumoValorPixMensalidade" class="text-xs font-semibold text-gray-700" aria-live="polite"></p>
+                    <button type="button" id="registrarDoacaoRetroativa" class="hidden rounded-lg px-3 py-2 bg-green-700 text-white text-sm font-bold disabled:opacity-50">Registrar excedente</button>
+                </div>
                 <div class="p-4 border-t flex flex-col sm:flex-row gap-3 shrink-0 bg-white" id="modalComprovanteAcoes">
                     <button id="btnRejeitarModal" class="flex-1 bg-red-100 text-red-700 hover:bg-red-200 font-bold py-3.5 px-4 rounded-xl shadow-sm transition active:scale-95 flex justify-center items-center gap-2 border border-red-200">
                         <i class="fas fa-times"></i> Rejeitar Falha
@@ -3050,7 +3056,7 @@
         </div>
     
      <script src="js/supabase.js"></script>
-     <script src="js/admin.js?v=fila-pix-manual-20261201"></script>
+     <script src="js/admin.js?v=excedente-mensalidade-20261201"></script>
      <script src="js/guias.js"></script>
      <script src="js/ia.js"></script>
      <script src="js/livro_curimba.js?v=brasilia-20261130"></script>
