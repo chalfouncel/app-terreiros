@@ -1423,7 +1423,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     const { count: countMensalidades } = await supabaseClient.from('comprovantes_mensalidade')
                         .select('*', { count: 'exact', head: true })
                         .eq('terreiro_id', idTerreiroGlobal)
-                        .eq('status', 'pendente');
+                        .eq('status', 'pendente')
+                    .or('url_comprovante.like.https://*,url_comprovante.like.http://*');
                         
                     const { count: countCaixa } = await supabaseClient.from('caixa_terreiro')
                         .select('*', { count: 'exact', head: true })
@@ -2127,6 +2128,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     .select('*')
                     .eq('terreiro_id', idTerreiroGlobal)
                     .eq('status', 'pendente')
+                    .or('url_comprovante.like.https://*,url_comprovante.like.http://*')
                     .order('data_envio', { ascending: true });
 
                 // 2. Busca Rifas Pendentes com Comprovante Anexado
