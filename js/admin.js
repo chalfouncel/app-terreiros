@@ -7596,11 +7596,12 @@ window.addEventListener('DOMContentLoaded', () => {
 
     function detalhesRepasseFinanceiro(linha) {
         const detalhes = linha.pix ? ['Cobrança: '+linha.pix] : [];
+        if (linha.chave_destino) detalhes.push(linha.origem_chave+': '+linha.chave_destino);
+        else if (['Mensalidades','Rifas','Cantina'].includes(linha.categoria)) detalhes.push('Chave de destino não registrada');
         const r = linha.repasse;
         if (r) {
             detalhes.push('Repasse '+(estadosRepasse[r.status] || r.status)+': '+moedaDoacoes.format(Number(r.valor)));
             if (r.id) detalhes.push('Transferência: '+r.id);
-            if (r.tipo_destino && r.final_destino) detalhes.push('Chave '+r.tipo_destino+' final '+r.final_destino);
             if (r.atualizado_em) detalhes.push('Atualizado em '+formatarDataFinanceiro(r.atualizado_em));
         } else if (linha.pix) detalhes.push('Repasse sem registro');
         return detalhes.join('\n');
