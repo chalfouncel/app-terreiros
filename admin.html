@@ -1169,16 +1169,14 @@
                             <section class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-100 p-5 md:p-6" id="relatorioFinanceiroMensal">
                                 <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
                                     <h3 class="text-base font-bold text-gray-800">Relatório financeiro mensal</h3>
-                                    <button id="pdfFinanceiroMensal" type="button" disabled class="bg-indigo-100 text-indigo-700 px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-50"><i class="fas fa-print mr-1"></i>PDF</button>
+                                    <button id="pdfFinanceiroMensal" type="button" class="bg-indigo-100 text-indigo-700 px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-50"><i class="fas fa-print mr-1"></i>PDF</button>
                                 </div>
                                 <div class="flex flex-wrap items-end gap-3 mb-4">
                                     <label class="text-xs font-bold text-gray-700">Mês de arrecadação
                                         <input id="periodoFinanceiroMensal" type="month" min="1900-01" max="2200-12" required class="block mt-1 rounded-lg border border-gray-300 bg-white p-2">
                                     </label>
-                                    <strong class="text-green-800 text-sm" id="totalFinanceiroMensal" aria-live="polite">Total arrecadado: —</strong>
                                 </div>
-                                <p class="text-xs text-gray-600 mb-3">Entradas confirmadas com data registrada. Repasses são exibidos separadamente.</p>
-                                <div id="listaFinanceiroMensal" class="space-y-3" aria-live="polite"></div>
+                                <p id="statusFinanceiroMensal" class="text-xs text-gray-600" aria-live="polite"></p>
                             </section>
                             <!-- Relatório de Rifa -->
                             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 md:p-6">
@@ -3097,7 +3095,7 @@
         </div>
     
      <script src="js/supabase.js"></script>
-     <script src="js/admin.js?v=financeiro-destino-pix-20261201"></script>
+     <script src="js/admin.js?v=financeiro-so-pdf-20261201"></script>
      <script src="js/guias.js"></script>
      <script src="js/ia.js"></script>
      <script src="js/livro_curimba.js?v=brasilia-20261130"></script>
