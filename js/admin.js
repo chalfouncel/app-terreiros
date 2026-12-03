@@ -2850,89 +2850,197 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
         window.comprovanteRifaItemAtual = null;
 
         // NOVO: Controle inteligente de Zoom Pinch/Pan
+
         window.configurarZoomComprovante = () => {
-            const container = document.querySelector('#modalVerComprovante .area-zoom');
+            const area = document.querySelector('#modalVerComprovante .area-zoom');
             const img = document.getElementById('imgComprovante');
-            if (!container || !img) return;
+            const reduzir = document.getElementById('reduzirZoomComprovante');
+            const ajustar = document.getElementById('ajustarZoomComprovante');
+            const ampliar = document.getElementById('ampliarZoomComprovante');
+            if (!area || !img || !reduzir || !ajustar || !ampliar || area.dataset.zoomInit) return;
+            area.dataset.zoomInit = 'true';
 
-            if (container.dataset.zoomInit === 'true') return;
-            container.dataset.zoomInit = 'true';
+            const maxZoom = 12;
+            const passo = 1.5;
+            const ponteiros = new Map();
+            let escala = 1;
+            let x = 0;
+            let y = 0;
+            let inicioToque = null;
+            let ultimoToque = null;
+            let tipoPonteiro = '';
+            const pronta = () => area.dataset.imagem === 'true' && img.complete && img.naturalWidth > 0;
+            const limitar = (valor, min, max) => Math.min(max, Math.max(min, valor));
 
-            let scale = 1;
-            let panning = false;
-            let pointX = 0;
-            let pointY = 0;
-            let start = { x: 0, y: 0 };
-            let startDist = 0;
-            let startScale = 1;
-
-            img.style.transformOrigin = 'center center';
-            img.style.transition = 'transform 0.1s ease-out';
-
-            window.resetarZoomComprovante = () => {
-                scale = 1; pointX = 0; pointY = 0;
-                img.style.transition = 'transform 0.2s ease-out';
-                img.style.transform = `translate(0px, 0px) scale(1)`;
+            const desenhar = () => {
+                const limiteX = Math.max(0, (img.offsetWidth * escala - area.clientWidth) / 2);
+                const limiteY = Math.max(0, (img.offsetHeight * escala - area.clientHeight) / 2);
+                x = limitar(x, -limiteX, limiteX);
+                y = limitar(y, -limiteY, limiteY);
+                img.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + escala + ')';
+                area.style.cursor = pronta() && escala > 1 ? (ponteiros.size ? 'grabbing' : 'grab') : '';
+                ajustar.textContent = Math.round(escala * 100) + '%';
+                reduzir.disabled = !pronta() || escala <= 1;
+                ampliar.disabled = !pronta() || escala >= maxZoom;
             };
 
-            container.addEventListener('touchstart', (e) => {
-                if (e.touches.length === 2) {
-                    panning = false;
-                    startDist = Math.hypot(
-                        e.touches[0].clientX - e.touches[1].clientX,
-                        e.touches[0].clientY - e.touches[1].clientY
-                    );
-                    startScale = scale;
-                } else if (e.touches.length === 1 && scale > 1) {
-                    panning = true;
-                    start = { x: e.touches[0].clientX - pointX, y: e.touches[0].clientY - pointY };
+            const zoom = (alvo, origem, destino = origem) => {
+                if (!pronta()) return;
+                const nova = limitar(alvo, 1, maxZoom);
+                if (origem) {
+                    const retangulo = area.getBoundingClientRect();
+                    const centroX = retangulo.left + retangulo.width / 2;
+                    const centroY = retangulo.top + retangulo.height / 2;
+                    x = destino.x - centroX - (origem.x - centroX - x) * nova / escala;
+                    y = destino.y - centroY - (origem.y - centroY - y) * nova / escala;
+                } else {
+                    x *= nova / escala;
+                    y *= nova / escala;
                 }
-            }, { passive: false });
+                escala = nova;
+                desenhar();
+            };
 
-            container.addEventListener('touchmove', (e) => {
-                if (e.touches.length === 2) {
-                    e.preventDefault();
-                    img.style.transition = 'none';
-                    const dist = Math.hypot(
-                        e.touches[0].clientX - e.touches[1].clientX,
-                        e.touches[0].clientY - e.touches[1].clientY
-                    );
-                    scale = Math.min(Math.max(1, startScale * (dist / startDist)), 4);
-                    img.style.transform = `translate(${pointX}px, ${pointY}px) scale(${scale})`;
-                } else if (e.touches.length === 1 && panning) {
-                    e.preventDefault();
-                    img.style.transition = 'none';
-                    pointX = e.touches[0].clientX - start.x;
-                    pointY = e.touches[0].clientY - start.y;
-                    img.style.transform = `translate(${pointX}px, ${pointY}px) scale(${scale})`;
+            window.resetarZoomComprovante = () => {
+                for (const id of ponteiros.keys()) {
+                    if (area.hasPointerCapture(id)) area.releasePointerCapture(id);
                 }
-            }, { passive: false });
+                ponteiros.clear();
+                inicioToque = null;
+                ultimoToque = null;
+                escala = 1;
+                x = y = 0;
+                desenhar();
+            };
 
-            container.addEventListener('touchend', (e) => {
-                if (e.touches.length < 2) startDist = 0;
-                if (e.touches.length === 0) panning = false;
-                if (scale < 1) window.resetarZoomComprovante();
+            ajustar.addEventListener('click', () => window.resetarZoomComprovante());
+            reduzir.addEventListener('click', () => zoom(escala / passo));
+            ampliar.addEventListener('click', () => zoom(escala * passo));
+            img.addEventListener('load', () => {
+                if (pronta()) document.getElementById('loaderComprovante')?.classList.add('hidden');
+                desenhar();
+            });
+            img.addEventListener('error', () => {
+                if (area.dataset.imagem !== 'true') return;
+                const loader = document.getElementById('loaderComprovante');
+                loader?.querySelector('i')?.classList.add('hidden');
+                const mensagem = loader?.querySelector('span');
+                if (mensagem) mensagem.textContent = 'Não foi possível carregar a imagem.';
+                loader?.classList.remove('hidden');
+                img.classList.add('hidden');
+                desenhar();
+            });
+            new ResizeObserver(desenhar).observe(area);
+
+            const ponto = e => ({ x: e.clientX, y: e.clientY });
+            const distancia = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+            const meio = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+            const alternarZoom = p => zoom(escala > 1 ? 1 : 3, p);
+
+            area.addEventListener('wheel', e => {
+                if (!pronta() || !e.deltaY) return;
+                e.preventDefault();
+                zoom(escala * (e.deltaY < 0 ? 1.2 : 1 / 1.2), ponto(e));
+            }, { passive: false });
+            area.addEventListener('dblclick', e => {
+                if (tipoPonteiro !== 'touch') alternarZoom(ponto(e));
             });
 
-            // Atalho de duplo-clique (Double Tap)
-            let lastTap = 0;
-            container.addEventListener('touchend', (e) => {
-                const currentTime = new Date().getTime();
-                const tapLength = currentTime - lastTap;
-                if (tapLength < 300 && tapLength > 0) {
-                    if (scale > 1) {
-                        window.resetarZoomComprovante();
+            area.addEventListener('pointerdown', e => {
+                if (!pronta() || e.button !== 0 || ponteiros.size >= 2) return;
+                tipoPonteiro = e.pointerType;
+                const p = ponto(e);
+                ponteiros.set(e.pointerId, p);
+                area.setPointerCapture(e.pointerId);
+                inicioToque = ponteiros.size === 1 && e.pointerType === 'touch'
+                    ? { ponto: p, tempo: e.timeStamp } : null;
+                if (ponteiros.size === 2) ultimoToque = null;
+                desenhar();
+            });
+
+            area.addEventListener('pointermove', e => {
+                const anterior = ponteiros.get(e.pointerId);
+                if (!anterior) return;
+                const atual = ponto(e);
+                ponteiros.set(e.pointerId, atual);
+                if (inicioToque && distancia(inicioToque.ponto, atual) > 12) inicioToque = null;
+                if (ponteiros.size === 2) {
+                    const outro = [...ponteiros].find(([id]) => id !== e.pointerId)[1];
+                    const anteriorDist = distancia(anterior, outro);
+                    if (anteriorDist > 0) zoom(escala * distancia(atual, outro) / anteriorDist,
+                        meio(anterior, outro), meio(atual, outro));
+                } else if (escala > 1) {
+                    x += atual.x - anterior.x;
+                    y += atual.y - anterior.y;
+                    desenhar();
+                }
+            });
+
+            const soltarPonteiro = e => {
+                if (!ponteiros.delete(e.pointerId)) return;
+                if (e.type === 'pointerup' && inicioToque && e.timeStamp - inicioToque.tempo < 300) {
+                    const atual = ponto(e);
+                    if (ultimoToque && e.timeStamp - ultimoToque.tempo < 300 &&
+                        distancia(ultimoToque.ponto, atual) < 28) {
+                        alternarZoom(atual);
+                        ultimoToque = null;
                     } else {
-                        scale = 2.5;
-                        img.style.transition = 'transform 0.2s ease-out';
-                        img.style.transform = `translate(0px, 0px) scale(${scale})`;
+                        ultimoToque = { ponto: atual, tempo: e.timeStamp };
                     }
-                    e.preventDefault();
+                } else {
+                    ultimoToque = null;
                 }
-                lastTap = currentTime;
-            });
+                inicioToque = null;
+                desenhar();
+            };
+            area.addEventListener('pointerup', soltarPonteiro);
+            area.addEventListener('pointercancel', soltarPonteiro);
+            area.addEventListener('lostpointercapture', soltarPonteiro);
         };
-            
+
+        function exibirArquivoComprovante(url) {
+            const modal = document.getElementById('modalVerComprovante');
+            const area = modal.querySelector('.area-zoom');
+            const frame = document.getElementById('frameComprovante');
+            const img = document.getElementById('imgComprovante');
+            const loader = document.getElementById('loaderComprovante');
+            const controles = document.getElementById('controlesZoomComprovante');
+            const original = document.getElementById('originalComprovante');
+            const ehPdf = /\.pdf(?:[?#]|$)/i.test(url || '');
+            area.dataset.imagem = String(Boolean(url) && !ehPdf);
+            frame.classList.add('hidden');
+            img.classList.add('hidden');
+            controles.classList.toggle('hidden', !url || ehPdf);
+            original.classList.add('hidden');
+            original.removeAttribute('href');
+            if (url) {
+                try {
+                    const endereco = new URL(url, document.baseURI);
+                    if (['https:', 'http:'].includes(endereco.protocol)) {
+                        original.href = endereco.href;
+                        original.classList.remove('hidden');
+                    }
+                } catch {
+                    // O visualizador mantém o tratamento de erro do anexo.
+                }
+            }
+
+            loader.classList.remove('hidden');
+            loader.querySelector('i').classList.toggle('hidden', !url);
+            loader.querySelector('span').textContent = !url ? 'Comprovante indisponível.' : 'Carregando comprovante...';
+            modal.classList.remove('hidden');
+            window.configurarZoomComprovante();
+            if (ehPdf) {
+                frame.src = 'https://docs.google.com/viewer?url=' + encodeURIComponent(url) + '&embedded=true';
+                frame.classList.remove('hidden');
+            } else if (url) {
+                img.classList.remove('hidden');
+                img.src = url;
+                if (img.complete && img.naturalWidth > 0) loader.classList.add('hidden');
+            }
+            window.resetarZoomComprovante?.();
+        }
+
         window.abrirModalVerComprovante = (id, url, subtitulo, esperado) => {
             configurarValorPix(id, esperado, false);
             window.comprovanteAtualId = id;
@@ -2940,32 +3048,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             document.getElementById('modalComprovanteSubtitulo').textContent = subtitulo;
             document.getElementById('modalComprovanteAcoes')?.classList.remove('hidden');
             
-            const frame = document.getElementById('frameComprovante');
-            const img = document.getElementById('imgComprovante');
-            const loader = document.getElementById('loaderComprovante');
-            
-            if (loader) loader.classList.remove('hidden');
-            if (frame) frame.classList.add('hidden');
-            if (img) img.classList.add('hidden');
-            
-            if(url && url.toLowerCase().includes('.pdf')) {
-                if(frame) {
-                    frame.src = `https://docs.google.com/viewer?url=${encodeURIComponent(url)}&embedded=true`;
-                    frame.classList.remove('hidden');
-                }
-            } else {
-                if(img) {
-                    img.src = url;
-                    img.classList.remove('hidden');
-                    if (typeof window.configurarZoomComprovante === 'function') window.configurarZoomComprovante();
-                    if (typeof window.resetarZoomComprovante === 'function') window.resetarZoomComprovante();
-                } else if(frame) { 
-                    frame.src = url;
-                    frame.classList.remove('hidden');
-                }
-            }
-            
-            document.getElementById('modalVerComprovante').classList.remove('hidden');
+            exibirArquivoComprovante(url);
         };
 
         window.abrirModalComprovante = (item) => {
@@ -2976,26 +3059,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             document.getElementById('modalComprovanteSubtitulo').textContent = `${item.nome} - ${valFmt} (${item.subtitulo || ''})`;
             document.getElementById('modalComprovanteAcoes')?.classList.remove('hidden');
             
-            const frame = document.getElementById('frameComprovante');
-            const img = document.getElementById('imgComprovante');
-            const loader = document.getElementById('loaderComprovante');
-            
-            if (loader) loader.classList.remove('hidden');
-            if (frame) frame.classList.add('hidden');
-            if (img) img.classList.add('hidden');
-
-            if (item.url && item.url.toLowerCase().includes('.pdf')) {
-                if (frame) {
-                    frame.src = `https://docs.google.com/viewer?url=${encodeURIComponent(item.url)}&embedded=true`;
-                    frame.classList.remove('hidden');
-                }
-            } else if (img) {
-                img.src = item.url;
-                img.classList.remove('hidden');
-                if (typeof window.configurarZoomComprovante === 'function') window.configurarZoomComprovante();
-                if (typeof window.resetarZoomComprovante === 'function') window.resetarZoomComprovante();
-            }
-            document.getElementById('modalVerComprovante').classList.remove('hidden');
+            exibirArquivoComprovante(item.url);
         };
 
         window.fecharModalVerComprovante = () => {
@@ -3003,8 +3067,10 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             const frame = document.getElementById('frameComprovante');
             const img = document.getElementById('imgComprovante');
             
-            if(frame) frame.src = '';
-            if(img) img.src = '';
+            const area = document.querySelector('#modalVerComprovante .area-zoom');
+            if (area) area.dataset.imagem = 'false';
+            frame?.removeAttribute('src');
+            img?.removeAttribute('src');
 
             if (typeof window.resetarZoomComprovante === 'function') window.resetarZoomComprovante();
 
