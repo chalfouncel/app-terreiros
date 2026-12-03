@@ -3142,11 +3142,8 @@ async function verificarPendenciaMensalidade(mediumId) {
         if (error) throw error;
 
         const quitadosTitular = new Set();
-        const isentosTitular = new Set();
-
         (registros || []).forEach(r => {
             if (r.pago === true || r.isento === true) quitadosTitular.add(r.mes);
-            if (r.isento === true) isentosTitular.add(r.mes);
         });
 
         const entrada = perfilMediumLogado?.data_entrada;
@@ -3155,23 +3152,16 @@ async function verificarPendenciaMensalidade(mediumId) {
         const [anoIngresso, mesIngresso] = competenciaIngresso.split('-').map(Number);
 
         let temMensalidadeVencida = false;
-        let titularQuitouAnoTodo = true;
 
-        for (let m = 1; m <= 12; m++) {
+        for (let m = 1; m <= mesAtual; m++) {
             const isAntesDoIngresso = (anoAtual < anoIngresso) || (anoAtual === anoIngresso && m < mesIngresso);
             if (!isAntesDoIngresso && !quitadosTitular.has(m) && !periodoIsentoPorGrau(perfilMediumLogado, anoAtual, m)) {
-                titularQuitouAnoTodo = false;
-                if (m <= mesAtual) temMensalidadeVencida = true;
+                temMensalidadeVencida = true;
+                break;
             }
         }
 
-        // 2. Se já quitou/isentou todos os 12 meses do ano (ou todos os 12 meses estão isentos na tabela), esconde o botão
-        if (titularQuitouAnoTodo || isentosTitular.size === 12) {
-            esconderBotoes();
-            return;
-        }
-
-        // 3. Se ainda tem meses a vencer no ano (ex: Dezembro), exibe o botão para pagar ou antecipar
+        // Mantenha o acesso à escolha de ano para antecipar mensalidades.
         botoes.forEach(btn => {
             if (!btn) return;
             btn.classList.replace('hidden', 'flex');
