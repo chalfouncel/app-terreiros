@@ -45,11 +45,9 @@
                 -webkit-tap-highlight-color: transparent;
             }
     
-            /* Ajustes Modal Comprovante (Pinch-to-Zoom e Tamanho Mobile) */
-            #modalVerComprovante .area-zoom {
-                touch-action: pan-x pan-y pinch-zoom;
-                overflow: auto;
-            }
+            #modalVerComprovante .area-zoom { min-height: 0; overflow: hidden; }
+            #modalVerComprovante .area-zoom[data-imagem="true"] { touch-action: none; }
+            #imgComprovante { user-select: none; -webkit-user-drag: none; }
             #frameComprovante {
                 max-height: 60vh !important;
                 object-fit: contain;
@@ -2647,16 +2645,24 @@
                         </h3>
                         <p id="modalComprovanteSubtitulo" class="text-xs text-gray-500 mt-1">Carregando...</p>
                     </div>
-                    <button onclick="document.getElementById('modalVerComprovante').classList.add('hidden')" class="text-gray-400 hover:text-gray-600 p-2 rounded-lg hover:bg-gray-200 transition"><i class="fas fa-times text-xl"></i></button>
+                    <button type="button" onclick="fecharModalVerComprovante()" aria-label="Fechar comprovante" class="text-gray-400 hover:text-gray-600 p-2 rounded-lg hover:bg-gray-200 transition"><i class="fas fa-times text-xl" aria-hidden="true"></i></button>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 border-b bg-white shrink-0">
+                    <div id="controlesZoomComprovante" class="hidden flex items-center gap-1" role="group" aria-label="Zoom do comprovante">
+                        <button id="reduzirZoomComprovante" type="button" aria-label="Reduzir zoom" class="min-w-10 h-10 rounded-lg border border-gray-300 font-bold text-lg disabled:opacity-40">−</button>
+                        <button id="ajustarZoomComprovante" type="button" aria-label="Ajustar à janela" title="Ajustar à janela" class="min-w-16 h-10 px-2 rounded-lg border border-gray-300 text-sm font-semibold tabular-nums">100%</button>
+                        <button id="ampliarZoomComprovante" type="button" aria-label="Ampliar zoom" class="min-w-10 h-10 rounded-lg border border-gray-300 font-bold text-lg disabled:opacity-40">+</button>
+                    </div>
+                    <a id="originalComprovante" target="_blank" rel="noopener noreferrer" class="hidden inline-flex items-center min-h-10 text-sm font-semibold text-blue-800 hover:underline">Abrir original <span aria-hidden="true" class="ml-1">↗</span></a>
                 </div>
                 
-                <div class="flex-1 area-zoom p-4 flex justify-center items-center bg-gray-100 relative">
+                <div class="flex-1 area-zoom p-2 md:p-4 flex justify-center items-center bg-gray-100 relative" aria-label="Visualização do comprovante">
                     <div id="loaderComprovante" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                         <i class="fas fa-spinner fa-spin text-4xl text-gray-400 mb-2"></i>
                         <span class="text-sm text-gray-500 font-bold">Carregando imagem...</span>
                     </div>
-                    <iframe id="frameComprovante" class="hidden w-full h-full border-0 relative z-10" onload="document.getElementById('loaderComprovante').classList.add('hidden')" src=""></iframe>
-                    <img id="imgComprovante" class="hidden max-w-full max-h-full object-contain relative z-10 rounded shadow-md" src="" onload="document.getElementById('loaderComprovante').classList.add('hidden')">
+                    <iframe id="frameComprovante" title="Comprovante em PDF" class="hidden w-full h-full border-0 relative z-10" onload="if (!this.classList.contains('hidden')) document.getElementById('loaderComprovante').classList.add('hidden')"></iframe>
+                    <img id="imgComprovante" class="hidden max-w-full max-h-full object-contain relative z-10 rounded shadow-md" alt="Comprovante Pix" draggable="false">
                 </div>
                 
                 <div id="blocoValorPixMensalidade" class="hidden px-4 py-3 border-t bg-white shrink-0 space-y-2">
@@ -3095,7 +3101,7 @@
         </div>
     
      <script src="js/supabase.js"></script>
-     <script src="js/admin.js?v=financeiro-so-pdf-20261201"></script>
+     <script src="js/admin.js?v=zoom-comprovante-20261203"></script>
      <script src="js/guias.js"></script>
      <script src="js/ia.js"></script>
      <script src="js/livro_curimba.js?v=brasilia-20261130"></script>
