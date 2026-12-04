@@ -3213,7 +3213,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
 
             mediuns.forEach(m => {
                 const meusPgtos = pgtos ? pgtos.filter(p => p.medium_id === m.id) : [];
-                let htmlMeses = ''; let emDia = true; const mesesRelatorio = [];
+                let htmlMeses = ''; const mesesRelatorio = [];
                 const ehInativo = (m.status_ativo === false);
                 
                 const [anoIngresso, mesIngresso] = dataDeCadastroBrasilia(
@@ -3231,10 +3231,6 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     const venceu = (anoBusca < anoAtual) || (anoBusca === anoAtual && i <= mesAtual);
                     
                     mesesRelatorio.push(isAntesDoIngresso ? '-' : isIsento ? 'Isento' : pago ? 'Pago' : ehInativo ? '-' : venceu ? 'Pendente' : 'A vencer');
-                    // Se está ativo, o mês venceu (ou é o atual), não pagou, não isentou e já era do terreiro -> PENDENTE
-                    if (!ehInativo && venceu && !pago && !isIsento && !isAntesDoIngresso) {
-                        emDia = false;
-                    }
 
                     if (!isAntesDoIngresso && !isIsento) {
                         if (pago) {
@@ -3283,9 +3279,12 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 }
                 const btnIsentarAno = ehInativo ? '' : `<button onclick="isentarAnoTodo(${m.id}, ${anoBusca})" title="Isentar ano todo (Automático)" class="ml-2 text-purple-400 hover:text-purple-600 active:scale-90 transition p-1"><i class="fas fa-magic"></i></button>`;
                 const badgeInativo = ehInativo ? `<span class="ml-1.5 bg-gray-200 text-gray-600 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase">Inativo</span>` : '';
-                const statusHtml = ehInativo
-                    ? '<span class="bg-gray-200 text-gray-600 text-xs font-bold px-2 py-1 rounded">Inativo</span>'
-                    : (emDia ? '<span class="bg-green-100 text-green-700 text-xs font-bold px-2 py-1 rounded">Em Dia</span>' : '<span class="bg-red-100 text-red-700 text-xs font-bold px-2 py-1 rounded">Pendente</span>');
+                const situacaoAnual = situacaoAnualMensalidades(mesesRelatorio, ehInativo);
+                const corSituacao = {
+                    Inativo: 'bg-gray-200 text-gray-600', Pendente: 'bg-red-100 text-red-700',
+                    Isento: 'bg-purple-100 text-purple-700', 'Em dia': 'bg-green-100 text-green-700'
+                }[situacaoAnual];
+                const statusHtml = `<span class="${corSituacao} text-xs font-bold px-2 py-1 rounded">${situacaoAnual}</span>`;
                 const trHtml = `<tr class="hover:bg-gray-50 ${ehInativo ? 'bg-gray-50/60 opacity-85' : ''}"><td class="py-2 px-3 border-b border-gray-100 text-left font-medium text-gray-800 text-xs max-w-[220px]"><div class="flex items-center justify-between"><span class="truncate" title="${m.nome_completo}">${m.nome_completo}${badgeInativo}</span>${btnIsentarAno}</div></td>${htmlMeses}<td class="py-2 px-2 border-b border-gray-100 bg-gray-50">${statusHtml}</td></tr>`;
 
                 window.cacheLinhasFinanceiro.push({
@@ -3294,7 +3293,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     nome_social: m.nome_social || '',
                     grau: m.grau || '',
                     funcao: m.funcao || '',
-                    emDia: emDia,
+                    situacaoAnual,
                     inativo: ehInativo,
                     meses: mesesRelatorio,
                     html: trHtml
@@ -5109,23 +5108,54 @@ setTimeout(() => {
         setTimeout(() => { btn.innerHTML = originalHtml; btn.disabled = false; }, 2000);
     });
 
-    document.getElementById('btnImprimirFinanceiro')?.addEventListener('click', () => {
+    document.getElementById('btnImprimirFinanceiro')?.addEventListener('click', async (event) => {
         const ano = Number(document.getElementById('selectAnoFinanceiro').value);
         if (!window.financeiroPronto || window.anoCacheFinanceiro !== ano) return alert('Aguarde o carregamento das mensalidades antes de imprimir.');
         const lista = window.selecionarFinanceiro();
         if (!lista.length) return alert('Nenhum médium encontrado com estes filtros.');
         const mes = Number(document.getElementById('filtroMesFinanceiro')?.value || 0);
         const nomes = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-        const escape = texto => String(texto).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
         const filtros = ['filtroStatusFinanceiro','filtroGrauFinanceiro'].map(id => {
             const el = document.getElementById(id); return el?.selectedOptions[0]?.textContent || '';
         });
         const busca = document.getElementById('filtroNomeFinanceiro')?.value.trim();
-        if(busca) filtros.push('Nome: '+busca);
-        const titulo = 'Mensalidades - '+(mes ? nomes[mes-1]+'/' : '')+ano+' - '+filtros.join(' / ')+' - '+lista.length+' médium(ns)';
-        const colunas = mes ? ['Médium',nomes[mes-1]+'/'+ano] : ['Médium',...nomes,'Situação anual'];
-        const dados = lista.map(item => mes ? [escape(item.nome_completo), item.meses[mes-1]] : [escape(item.nome_completo), ...item.meses, item.inativo ? 'Inativo' : item.emDia ? 'Em dia' : 'Pendente']);
-        window.gerarPDFRelatorio(escape(titulo),colunas,dados,mes ? 'portrait' : 'landscape');
+        if (busca) filtros.push('Nome: ' + busca);
+        const periodo = mes ? nomes[mes - 1] + '/' + ano : 'Ano inteiro de ' + ano;
+        const colunas = mes
+            ? [{ titulo: 'Médium', x: 12, w: 126, align: 'left' },
+                { titulo: 'Situação em ' + periodo, x: 138, w: 60, align: 'center' }]
+            : [{ titulo: 'Médium', x: 12, w: 58, align: 'left' },
+                ...nomes.map((titulo, i) => ({ titulo, x: 70 + i * 16, w: 16, align: 'center' })),
+                { titulo: 'Situação anual', x: 262, w: 23, align: 'center' }];
+        const dados = lista.map(item => mes
+            ? [item.nome_completo, item.meses[mes - 1]]
+            : [item.nome_completo, ...item.meses, item.situacaoAnual]);
+        const resumo = Array(colunas.length).fill('');
+        resumo[0] = 'TOTAL DE MÉDIUNS';
+        resumo[resumo.length - 1] = String(lista.length);
+        dados.push(resumo);
+        const cores = {
+            Pago: [22, 101, 52], 'Em dia': [22, 101, 52],
+            Isento: [107, 33, 168], Pendente: [185, 28, 28],
+            'A vencer': [71, 85, 105], Inativo: [71, 85, 105]
+        };
+        const botao = event.currentTarget;
+        botao.disabled = true;
+        try {
+            await window.gerarPDFReceitaMensalidades('Relatório de Mensalidades - ' + periodo, dados, {
+                orientacao: mes ? 'portrait' : 'landscape',
+                arquivo: 'Mensalidades_' + ano + (mes ? '_' + String(mes).padStart(2, '0') : '') + '.pdf',
+                subtitulo: filtros.filter(Boolean).join(' | '),
+                contador: 'Médiuns',
+                colunas,
+                corCelula: (valor, indice) => indice > 0 ? cores[valor] : undefined
+            });
+        } catch (erro) {
+            console.error('Falha no PDF de mensalidades:', erro);
+            alert('Não foi possível gerar o PDF de mensalidades.');
+        } finally {
+            botao.disabled = false;
+        }
     });
 }, 500);
 
@@ -9666,8 +9696,20 @@ if (data.length === 0) {
 }
 })();
 
+function situacaoAnualMensalidades(meses, inativo) {
+    if (inativo) return 'Inativo';
+    if (meses.includes('Pendente')) return 'Pendente';
+    if (meses.includes('Isento') && meses.every(mes => mes === 'Isento' || mes === '-')) return 'Isento';
+    return 'Em dia';
+}
+
 function desenharReceitaMensalidadesPDF(pdf, titulo, dados, nomeCasa, logo, layout = {}) {
     const limpar = s => String(s ?? '-').replace(/[–—]/g, '-').replace(/\u00a0/g, ' ');
+    const margem = 12;
+    const direita = pdf.internal.pageSize.getWidth() - margem;
+    const larguraTabela = direita - margem;
+    const alturaPagina = pdf.internal.pageSize.getHeight();
+    const limite = alturaPagina - 25;
     const cols = layout.colunas || [
         {titulo:'Médium', x:12, w:45, align:'left'},
         {titulo:'Grau', x:57, w:16, align:'center'},
@@ -9682,7 +9724,7 @@ function desenharReceitaMensalidadesPDF(pdf, titulo, dados, nomeCasa, logo, layo
     const cabecalho = () => {
         let y=14;
         const textoX=logo?34:12;
-        const textoLargura=198-textoX;
+        const textoLargura=direita-textoX;
         if(logo) { try { pdf.addImage(logo,'PNG',12,10,16,16); } catch(e) {} }
         pdf.setFont('helvetica','bold');pdf.setFontSize(11);pdf.setTextColor(30,58,138);
         const nome = pdf.splitTextToSize(limpar(nomeCasa).toUpperCase(),textoLargura);
@@ -9691,14 +9733,19 @@ function desenharReceitaMensalidadesPDF(pdf, titulo, dados, nomeCasa, logo, layo
         const tituloLinhas=pdf.splitTextToSize(limpar(titulo),textoLargura);
         pdf.text(tituloLinhas,textoX,y);y+=tituloLinhas.length*4.2+2;
         pdf.setFontSize(8);pdf.setTextColor(100,116,139);
+        if (layout.subtitulo) {
+            const filtros = pdf.splitTextToSize(limpar(layout.subtitulo), textoLargura);
+            pdf.text(filtros, textoX, y); y += filtros.length * 3.8 + 1;
+        }
         pdf.text(`Emitido em: ${emitido} | ${layout.contador || "Pagantes"}: ${layout.quantidade ?? registros.length}`,textoX,y);y=Math.max(y+4,logo?30:0);
-        pdf.setDrawColor(37,99,235);pdf.setLineWidth(.5);pdf.line(12,y,198,y);y+=4;
+        pdf.setDrawColor(37,99,235);pdf.setLineWidth(.5);pdf.line(margem,y,direita,y);y+=4;
         pdf.setFont('helvetica','bold');pdf.setFontSize(8);pdf.setTextColor(30,41,59);
-        pdf.setFillColor(241,245,249);pdf.setDrawColor(203,213,225);pdf.setLineWidth(.2);pdf.rect(12,y,186,12,'FD');
+        pdf.setFillColor(241,245,249);pdf.setDrawColor(203,213,225);pdf.setLineWidth(.2);pdf.rect(margem,y,larguraTabela,12,'FD');
         cols.forEach(c=>{pdf.line(c.x,y,c.x,y+12);const ls=pdf.splitTextToSize(c.titulo,c.w-4);pdf.text(ls,c.align==='left'?c.x+2:c.align==='right'?c.x+c.w-2:c.x+c.w/2,y+4,{align:c.align});});
         return y+12;
     };
     let y=cabecalho();
+    const alturaUtil = limite - y;
     registros.forEach((r,index)=>{
         pdf.setFont('helvetica','normal');pdf.setFontSize(8);
         const destaque = layout.destacarLinha?.(r) === true;
@@ -9717,27 +9764,28 @@ function desenharReceitaMensalidadesPDF(pdf, titulo, dados, nomeCasa, logo, layo
         let offset=0;
         const linhas=Math.max(...celulas.map(c=>c.length),1);
         while(offset<linhas){
-            let capacidade=Math.floor((272-y-4)/4);
-            if(capacidade<1 || (offset===0 && linhas*4+4>272-y && linhas*4+4<=220)) {pdf.addPage();y=cabecalho();capacidade=Math.floor((272-y-4)/4);}
+            let capacidade=Math.floor((limite-y-4)/4);
+            if(capacidade<1 || (offset===0 && linhas*4+4>limite-y && linhas*4+4<=alturaUtil)) {pdf.addPage();y=cabecalho();capacidade=Math.floor((limite-y-4)/4);}
             const n=Math.min(linhas-offset,capacidade),altura=n*4+4;
-            pdf.setFillColor(...(destaque?[226,232,240]:index%2?[248,250,252]:[255,255,255]));pdf.setDrawColor(203,213,225);pdf.setLineWidth(.2);pdf.rect(12,y,186,altura,'FD');
+            pdf.setFillColor(...(destaque?[226,232,240]:index%2?[248,250,252]:[255,255,255]));pdf.setDrawColor(203,213,225);pdf.setLineWidth(.2);pdf.rect(margem,y,larguraTabela,altura,'FD');
             cols.forEach((c,i)=>{
-                pdf.line(c.x,y,c.x,y+altura);pdf.setFont('helvetica',i===indiceValor || destaque?'bold':'normal');pdf.setFontSize(8);pdf.setTextColor(...(i===indiceValor?[22,101,52]:[51,65,85]));
+                const cor = layout.corCelula ? layout.corCelula(r[i], i) : i === indiceValor ? [22,101,52] : undefined;
+                pdf.line(c.x,y,c.x,y+altura);pdf.setFont('helvetica',i===indiceValor || destaque?'bold':'normal');pdf.setFontSize(8);pdf.setTextColor(...(cor || [51,65,85]));
                 const linhasCelula=celulas[i].slice(offset,offset+n);
                 if(linhasCelula.length)pdf.text(linhasCelula,c.align==='left'?c.x+2:c.align==='right'?c.x+c.w-2:c.x+c.w/2,y+4.5,{align:c.align});
             });
             y+=altura;offset+=n;
         }
     });
-    if(y+12>272){pdf.addPage();y=cabecalho();}
-    pdf.setFillColor(240,253,244);pdf.setDrawColor(187,247,208);pdf.rect(12,y,186,10,'FD');
+    if(y+12>limite){pdf.addPage();y=cabecalho();}
+    pdf.setFillColor(240,253,244);pdf.setDrawColor(187,247,208);pdf.rect(margem,y,larguraTabela,10,'FD');
     pdf.setFont('helvetica','bold');pdf.setFontSize(9);pdf.setTextColor(22,101,52);
-    pdf.text(limpar(total[0]),15,y+6.5);pdf.text(limpar(total[indiceValor]),196,y+6.5,{align:'right'});
+    pdf.text(limpar(total[0]),15,y+6.5);pdf.text(limpar(total[indiceValor]),direita-2,y+6.5,{align:'right'});
     const pages=pdf.internal.getNumberOfPages();
     for(let p=1;p<=pages;p++){
         pdf.setPage(p);pdf.setFont('helvetica','normal');pdf.setFontSize(7);pdf.setTextColor(100,100,100);
         const rodape=pdf.splitTextToSize(limpar(nomeCasa)+' - Documento Oficial',145);
-        pdf.text(rodape,12,283);pdf.text(`Página ${p} de ${pages}`,198,285,{align:'right'});
+        pdf.text(rodape,margem,alturaPagina-14);pdf.text(`Página ${p} de ${pages}`,direita,alturaPagina-12,{align:'right'});
     }
 }
 
@@ -9751,7 +9799,7 @@ window.gerarPDFReceitaMensalidades = async (titulo, dados, layout) => {
             img.onerror=()=>{clearTimeout(timer);resolve(null);};img.src=logoTerreiroGlobal;
         });
     }
-    return html2pdf().set({margin:10,filename:titulo.replace(/\s+/g,'_')+'.pdf',jsPDF:{unit:'mm',format:'a4',orientation:'portrait'}})
+    return html2pdf().set({margin:10,filename:layout?.arquivo || titulo.replace(/\s+/g,'_')+'.pdf',jsPDF:{unit:'mm',format:'a4',orientation:layout?.orientacao || 'portrait'}})
         .from(document.createElement('div')).toPdf().get('pdf').then(pdf=>{
             desenharReceitaMensalidadesPDF(pdf,titulo,dados,nomeTerreiroGlobal || 'Templo',logo,layout);
         }).save();
