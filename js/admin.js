@@ -1527,6 +1527,11 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             }
         }
 
+        function statusNoQuadroMediuns(medium) {
+            if (medium.status_ativo === false) return 'inativo';
+            return medium.cadastro_completo ? 'ativo' : 'pendente';
+        }
+
         function renderizarTabelaMediuns(lista) {
             const tbody = document.getElementById('tabelaTodosMediuns');
             if (!tbody) return;
@@ -1550,10 +1555,11 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
 
                 const cargo = [m.grau, m.funcao].filter(Boolean).join(' / ') || '-';
                 
-                let status = m.cadastro_completo ? '<span class="text-green-600 font-bold">Ativo</span>' : '<span class="text-yellow-600 font-bold">Pendente</span>';
-                if (m.status_ativo === false) {
-                    status = '<span class="text-red-600 font-bold">Inativo</span>';
-                }
+                const status = {
+                    ativo: '<span class="text-green-600 font-bold">Ativo</span>',
+                    pendente: '<span class="text-yellow-600 font-bold">Pendente</span>',
+                    inativo: '<span class="text-red-600 font-bold">Inativo</span>'
+                }[statusNoQuadroMediuns(m)];
                 
                 let acoesHtml = '<span class="text-gray-400 text-xs">Sem acesso</span>';
                 
@@ -1787,16 +1793,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
         }
 
         // 3. Filtro por Status (baseado nas colunas reais: status_ativo e cadastro_completo)
-        if (statusFiltro && statusFiltro !== 'todos') {
-            let statusMedium = 'pendente';
-            if (m.status_ativo === false) {
-                statusMedium = 'inativo';
-            } else if (m.cadastro_completo) {
-                statusMedium = 'ativo';
-            }
-
-            if (statusMedium !== statusFiltro) return false;
-        }
+        if (statusFiltro && statusFiltro !== 'todos' && statusNoQuadroMediuns(m) !== statusFiltro) return false;
 
         // 4. Filtro por Mês de Nascimento
         if (mesFiltro && mesFiltro !== 'todos') {
@@ -1837,6 +1834,10 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
         return true;
     });
 
+    const ordemStatus = { ativo: 0, pendente: 1, inativo: 2 };
+    filtrados.sort((a, b) =>
+        ordemStatus[statusNoQuadroMediuns(a)] - ordemStatus[statusNoQuadroMediuns(b)] ||
+        (a.nome_completo || '').localeCompare(b.nome_completo || '', 'pt-BR'));
     window.mediunsFiltrados = filtrados;
     renderizarTabelaMediuns(filtrados);
 };
