@@ -3110,7 +3110,20 @@
         </div>
     
      <script src="js/supabase.js"></script>
-     <script src="js/admin.js?v=nova-tentativa-repasse-20261207"></script>
+     <dialog id="dialogDetalhesRepasse" class="w-11/12 max-w-xl max-h-[85vh] rounded-2xl p-0 shadow-xl backdrop:bg-black/55" aria-labelledby="tituloDetalhesRepasse">
+        <div class="sticky top-0 flex items-center justify-between gap-4 px-5 py-4 bg-white border-b border-gray-200">
+            <h2 id="tituloDetalhesRepasse" class="font-bold text-gray-900">Detalhes do Pix e repasse</h2>
+            <form method="dialog">
+                <button class="rounded-lg border px-3 py-2 text-sm font-semibold text-gray-700" autofocus>Fechar</button>
+            </form>
+        </div>
+        <div class="space-y-3 px-5 py-4">
+            <p id="avisoDetalhesRepasse" class="text-sm text-gray-600" role="status"></p>
+            <dl id="camposDetalhesRepasse" class="divide-y divide-gray-100"></dl>
+            <a id="abrirCobrancaDetalhesRepasse" class="hidden inline-flex rounded-lg bg-blue-900 px-4 py-2 text-sm font-bold text-white" target="_blank" rel="noopener noreferrer">Abrir cobrança no Asaas</a>
+        </div>
+     </dialog>
+     <script src="js/admin.js?v=detalhes-repasse-mensalidade-20261207"></script>
      <script src="js/guias.js"></script>
      <script src="js/ia.js"></script>
      <script src="js/livro_curimba.js?v=brasilia-20261130"></script>
