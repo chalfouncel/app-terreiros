@@ -2680,6 +2680,17 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             return instante > 0 && Number.isFinite(new Date(instante).getTime()) ? instante : 0;
         };
 
+        function valorMensalidadesSemTarifa(detalhes) {
+            if (!Array.isArray(detalhes) || !detalhes.length) return null;
+            let totalCentavos = 0;
+            for (const detalhe of detalhes) {
+                const subtotal = String(detalhe?.subtotal ?? '');
+                if (!/^\d+(\.\d{1,2})?$/.test(subtotal)) return null;
+                totalCentavos += Math.round(Number(subtotal) * 100);
+            }
+            return Number.isSafeInteger(totalCentavos) && totalCentavos > 0 ? totalCentavos / 100 : null;
+        }
+
         async function consultarLoteHistorico(criarConsulta, limite) {
             const itens = [];
             const tamanho = 200;
@@ -2737,6 +2748,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 // 1. MENSALIDADES VALIDADAS
                 (comprovantes || []).forEach(comp => {
                     const ehAsaas = /^pay_[A-Za-z0-9_]+$/.test(comp.url_comprovante || '');
+                    const valorMensalidade = ehAsaas ? valorMensalidadesSemTarifa(comp.detalhes_pagamento) : null;
                     const remetente = mediuns?.find(m => m.auth_id === comp.enviado_por)?.nome_completo || 'Médium';
                     let blocosDetalhe = [];
                     let titulares = [];
@@ -2764,7 +2776,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                         nomePrincipal: titulares.join(', ') || remetente,
                         subPagadorHtml: subPagador,
                         detalheHtml: blocosDetalhe.length > 0 ? blocosDetalhe.join('<br>') : 'Mensalidade avulsa',
-                        valor: comp.valor_total,
+                        valor: valorMensalidade ?? comp.valor_total,
+                        somenteValorCobrado: ehAsaas && valorMensalidade === null,
                         idPixManual: !ehAsaas && comp.status === 'aprovado' && /^[0-9a-f-]{36}$/i.test(comp.id) ? comp.id : null,
                         status: comp.status,
                         comprovanteUrl: comp.url_comprovante && String(comp.url_comprovante).startsWith('http') ? comp.url_comprovante : null,
@@ -2872,8 +2885,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                             </td>
                             <td class="block md:table-cell md:p-3 text-xs font-black text-green-700 whitespace-nowrap">
                                 <div class="flex items-center justify-between md:block">
-                                    <span class="text-[10px] text-gray-400 uppercase font-bold md:hidden">Valor Total:</span>
-                                    <span class="text-sm md:text-xs">${valFmt}</span>
+                                    <span class="text-[10px] text-gray-400 uppercase font-bold md:hidden">${item.somenteValorCobrado ? 'Valor cobrado:' : 'Valor:'}</span>
+                                    <span class="text-sm md:text-xs">${valFmt}${item.somenteValorCobrado ? '<small class="hidden md:block text-gray-600">Valor cobrado</small>' : ''}</span>
                                 </div>
                             </td>
                             <td class="block md:table-cell md:p-3 text-right md:text-center whitespace-nowrap mt-1 md:mt-0">
