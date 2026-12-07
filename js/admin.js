@@ -2666,45 +2666,88 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             if (idMensalidade) configurarValorPix(idMensalidade, esperado, true);
         };
 
-        async function carregarHistoricoComprovantes() {
-            if (!idTerreiroGlobal) return;
+        const tamanhoPaginaValidacoes = 20;
+        let limiteHistoricoValidacoes = tamanhoPaginaValidacoes;
+        let terreiroHistoricoValidacoes = null;
+        let pedidoHistoricoValidacoes = 0;
+        const botaoMaisValidacoes = document.getElementById('carregarMaisValidacoes');
+        const botaoAtualizarValidacoes = document.getElementById('atualizarHistoricoValidacoes');
+        botaoAtualizarValidacoes?.addEventListener('click', () => carregarHistoricoComprovantes());
+        botaoMaisValidacoes?.addEventListener('click', () =>
+            carregarHistoricoComprovantes(limiteHistoricoValidacoes + tamanhoPaginaValidacoes));
+        const instanteHistoricoValido = (valor) => {
+            const instante = typeof valor === 'number' ? valor : Date.parse(valor);
+            return instante > 0 && Number.isFinite(new Date(instante).getTime()) ? instante : 0;
+        };
+
+        async function consultarLoteHistorico(criarConsulta, limite) {
+            const itens = [];
+            const tamanho = 200;
+            while (itens.length < limite) {
+                const quantidade = Math.min(tamanho, limite - itens.length);
+                const { data, error } = await criarConsulta().range(itens.length, itens.length + quantidade - 1);
+                if (error) throw error;
+                itens.push(...(data || []));
+                if ((data || []).length < quantidade) break;
+            }
+            return itens;
+        }
+
+        async function carregarHistoricoComprovantes(limite = limiteHistoricoValidacoes) {
+            const terreiro = idTerreiroGlobal;
+            if (!terreiro) return;
             const tbody = document.getElementById('tabelaComprovantesHistorico');
             if (!tbody) return;
+            const mensagem = document.getElementById('mensagemHistoricoValidacoes');
+            if (terreiroHistoricoValidacoes !== terreiro) {
+                terreiroHistoricoValidacoes = terreiro;
+                limite = limiteHistoricoValidacoes = tamanhoPaginaValidacoes;
+                tbody.innerHTML = '';
+                botaoMaisValidacoes?.classList.add('hidden');
+            }
+            const pedido = ++pedidoHistoricoValidacoes;
+            const vigente = () => pedido === pedidoHistoricoValidacoes && terreiro === idTerreiroGlobal;
+            if (mensagem) mensagem.textContent = 'Carregando validações…';
+            if (botaoMaisValidacoes) botaoMaisValidacoes.disabled = true;
+            if (botaoAtualizarValidacoes) botaoAtualizarValidacoes.disabled = true;
 
             const nomesMesesCurto = ['', 'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
             try {
                 const [
-                    { data: comprovantesDatados, error: erroDatados },
-                    { data: comprovantesSemData, error: erroSemData },
-                    { data: caixaResolvidos },
+                    comprovantesDatados,
+                    comprovantesSemData,
+                    caixaResolvidos,
                     { data: mediuns },
                     { data: rifasCasa },
                     { data: numerosRifaCasa }
                 ] = await Promise.all([
-                    supabaseClient.from('comprovantes_mensalidade').select('*').eq('terreiro_id', idTerreiroGlobal).neq('status', 'pendente').not('data_analise', 'is', null).order('data_analise', { ascending: false }).order('id', { ascending: false }).limit(25),
-                    supabaseClient.from('comprovantes_mensalidade').select('*').eq('terreiro_id', idTerreiroGlobal).neq('status', 'pendente').is('data_analise', null).order('data_envio', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(25),
-                    supabaseClient.from('caixa_terreiro').select('*').eq('terreiro_id', idTerreiroGlobal).neq('status', 'pendente').order('id', { ascending: false }).limit(25),
+                    consultarLoteHistorico(() => supabaseClient.from('comprovantes_mensalidade').select('*').eq('terreiro_id', terreiro).neq('status', 'pendente').not('data_analise', 'is', null).order('data_analise', { ascending: false }).order('id', { ascending: false }), limite + 1),
+                    consultarLoteHistorico(() => supabaseClient.from('comprovantes_mensalidade').select('*').eq('terreiro_id', terreiro).neq('status', 'pendente').is('data_analise', null).order('data_envio', { ascending: false, nullsFirst: false }).order('id', { ascending: false }), limite + 1),
+                    consultarLoteHistorico(() => supabaseClient.from('caixa_terreiro').select('*').eq('terreiro_id', terreiro).neq('status', 'pendente').order('id', { ascending: false }), limite + 1),
                     supabaseClient.from('mediuns').select('id, auth_id, nome_completo').eq('terreiro_id', idTerreiroGlobal),
                     supabaseClient.from('rifas').select('id, titulo, valor_numero').eq('terreiro_id', idTerreiroGlobal),
                     supabaseClient.from('rifa_numeros').select('id, rifa_id, numero, nome_comprador, comprovante_url, status_pagamento').eq('terreiro_id', idTerreiroGlobal)
                 ]);
 
-                if (erroDatados || erroSemData) throw erroDatados || erroSemData;
+                if (!vigente()) return;
                 const comprovantes = [...(comprovantesDatados || []), ...(comprovantesSemData || [])];
                 const historicoMisto = [];
 
                 // 1. MENSALIDADES VALIDADAS
                 (comprovantes || []).forEach(comp => {
+                    const ehAsaas = /^pay_[A-Za-z0-9_]+$/.test(comp.url_comprovante || '');
                     const remetente = mediuns?.find(m => m.auth_id === comp.enviado_por)?.nome_completo || 'Médium';
                     let blocosDetalhe = [];
                     let titulares = [];
 
                     if (comp.detalhes_pagamento && Array.isArray(comp.detalhes_pagamento)) {
                         comp.detalhes_pagamento.forEach(det => {
+                            if (!det || typeof det !== 'object') return;
                             const nomeTit = det.medium_nome || remetente;
                             if (!titulares.includes(nomeTit)) titulares.push(nomeTit);
-                            const listaM = (det.meses || []).sort((a,b) => a - b).map(m => `${nomesMesesCurto[m]}/${det.ano || ''}`).join(', ');
+                            const meses = Array.isArray(det.meses) ? det.meses.map(Number).filter(m => Number.isInteger(m) && m >= 1 && m <= 12) : [];
+                            const listaM = meses.sort((a,b) => a - b).map(m => `${nomesMesesCurto[m]}/${det.ano || ''}`).join(', ');
                             blocosDetalhe.push(`<span class="font-bold text-gray-800">${nomeTit}:</span> <span class="text-emerald-700 font-semibold">${listaM || '-'}</span>`);
                         });
                     }
@@ -2712,22 +2755,20 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     const pagouParaOutro = titulares.length > 1 || (titulares.length === 1 && titulares[0] !== remetente);
                     const subPagador = pagouParaOutro ? `<span class="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded font-bold inline-block mt-0.5"><i class="fas fa-users mr-1"></i>Enviado por: ${remetente}</span>` : '';
 
-                    const tsLocal = window.obterTimestampValidacaoLocal(`comp_${comp.id}`);
-                    
-                    // CORREÇÃO AQUI: Busca 'data_analise' primeiro, depois 'data_envio'
-                    const tsBanco = comp.data_analise ? new Date(comp.data_analise).getTime() : (comp.data_envio ? new Date(comp.data_envio).getTime() : 0);
+                    const ordemValidacao = instanteHistoricoValido(comp.data_analise) ||
+                        instanteHistoricoValido(Number(window.obterTimestampValidacaoLocal(`comp_${comp.id}`))) ||
+                        instanteHistoricoValido(comp.data_envio);
 
                     historicoMisto.push({
-                        tipoBadge: '<span class="bg-emerald-100 text-emerald-800 text-[9px] font-black px-2 py-0.5 rounded uppercase">Mensalidade</span>',
+                        tipoBadge: `<span class="bg-emerald-100 text-emerald-800 text-[9px] font-black px-2 py-0.5 rounded uppercase">${ehAsaas ? 'Mensalidade · Asaas' : 'Mensalidade'}</span>`,
                         nomePrincipal: titulares.join(', ') || remetente,
                         subPagadorHtml: subPagador,
                         detalheHtml: blocosDetalhe.length > 0 ? blocosDetalhe.join('<br>') : 'Mensalidade avulsa',
                         valor: comp.valor_total,
-                        idPixManual: comp.status === 'aprovado' && /^[0-9a-f-]{36}$/i.test(comp.id) ? comp.id : null,
+                        idPixManual: !ehAsaas && comp.status === 'aprovado' && /^[0-9a-f-]{36}$/i.test(comp.id) ? comp.id : null,
                         status: comp.status,
                         comprovanteUrl: comp.url_comprovante && String(comp.url_comprovante).startsWith('http') ? comp.url_comprovante : null,
-                        dataExibicao: comp.data_analise || (tsLocal ? new Date(Number(tsLocal)).toISOString() : comp.data_envio),
-                        ordemValidacao: comp.data_analise ? tsBanco : (Number(tsLocal) || tsBanco),
+                        ordemValidacao,
                         idDesempate: Number(comp.id) || 0
                     });
                 });
@@ -2760,8 +2801,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                         tipoBadge = '<span class="bg-rose-100 text-rose-800 text-[9px] font-black px-2 py-0.5 rounded uppercase"><i class="fas fa-hand-holding-heart mr-1"></i>Doação</span>';
                     }
 
-                    // CORREÇÃO AQUI: Troquei 'updated_at' por 'data_analise' (ou equivalente no caixa, mantive a lógica base para garantir)
-                    const tsBanco = cx.data_analise ? new Date(cx.data_analise).getTime() : (cx.data_transacao ? new Date(cx.data_transacao).getTime() : 0);
+                    const ordemValidacao = instanteHistoricoValido(cx.data_analise) ||
+                        instanteHistoricoValido(Number(tsLocal)) || instanteHistoricoValido(cx.data_transacao);
 
                     historicoMisto.push({
                         tipoBadge,
@@ -2771,8 +2812,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                         valor: cx.valor,
                         status: (cx.status === 'pago' || cx.status === 'aprovado') ? 'aprovado' : 'rejeitado',
                         comprovanteUrl,
-                        dataExibicao: cx.data_analise || cx.data_transacao,
-                        ordemValidacao: tsLocal || tsBanco,
+                        ordemValidacao,
                         idDesempate: Number(cx.id) || 0
                     });
                 });
@@ -2783,7 +2823,10 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     return b.idDesempate - a.idDesempate;
                 });
 
-                const finalHistorico = historicoMisto.slice(0, 20);
+                const finalHistorico = historicoMisto.slice(0, limite);
+                limiteHistoricoValidacoes = limite;
+                botaoMaisValidacoes?.classList.toggle('hidden', historicoMisto.length <= limite);
+                if (mensagem) mensagem.textContent = '';
 
                 if (finalHistorico.length === 0) {
                     tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-gray-500 text-xs">Nenhum histórico recente de validação.</td></tr>';
@@ -2798,8 +2841,6 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     if (item.ordemValidacao > 0) {
                         // Pegamos o número e convertemos para o formato ISO (texto) que sua função aceita perfeitamente
                         dataStr = window.formatarDataHoraBR(new Date(item.ordemValidacao).toISOString(), true);
-                    } else if (item.dataExibicao) {
-                        dataStr = window.formatarDataHoraBR(item.dataExibicao, true);
                     }
 
                     const statusBadge = item.status === 'aprovado'
@@ -2844,7 +2885,15 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 }).join('');
 
             } catch (err) {
-                console.error(err);
+                if (!vigente()) return;
+                console.error('Falha ao carregar o histórico de validações:', err);
+                if (mensagem) mensagem.textContent = 'Não foi possível carregar as validações. Tente novamente.';
+                botaoMaisValidacoes?.classList.remove('hidden');
+            } finally {
+                if (vigente()) {
+                    if (botaoMaisValidacoes) botaoMaisValidacoes.disabled = false;
+                    if (botaoAtualizarValidacoes) botaoAtualizarValidacoes.disabled = false;
+                }
             }
         }
 
@@ -3179,7 +3228,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
 
             while (true) {
                 const { data: blocoPgtos, error: errBloco } = await supabaseClient.from('financeiro')
-                    .select('medium_id, mes, ano, pago, isento, origem')
+                    .select('medium_id, mes, ano, pago, isento, origem, comprovante_id')
                     .eq('ano', anoBusca)
                     .in('medium_id', idsMediuns)
                     .range(deLinha, deLinha + tamanhoBloco - 1);
@@ -3224,8 +3273,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     const pgto = meusPgtos.find(p => p.mes === i);
                     
                     const isAntesDoIngresso = (anoBusca < anoIngresso) || (anoBusca === anoIngresso && i < mesIngresso);
-                    const isIsento = m.isento_mensalidade === true || (pgto ? pgto.isento : false) ||
-                        (pgto?.pago !== true && periodoIsentoPorGrau(m, anoBusca, i));
+                    const isIsento = pgto?.isento === true || (pgto?.pago !== true &&
+                        (m.isento_mensalidade === true || periodoIsentoPorGrau(m, anoBusca, i)));
                     const pago = pgto ? pgto.pago : false;
                     const origem = pgto ? pgto.origem : null;
                     // Define o mês corrente e os anteriores como vencidos/cobráveis
@@ -3394,11 +3443,23 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 const valorPorGrau = cache.valorPorGrau || {};
 
                 // Busca comprovantes aprovados para descobrir QUANDO pagou e QUEM enviou (se pagou só o dele ou com dependentes)
-                const { data: comprovantesAprovados } = await supabaseClient
-                    .from('comprovantes_mensalidade')
-                    .select('*')
-                    .eq('terreiro_id', idTerreiroGlobal)
-                    .eq('status', 'aprovado');
+                const consultarAprovados = () => supabaseClient.from('comprovantes_mensalidade')
+                    .select('id, data_analise, data_envio, url_comprovante, status, enviado_por, valor_total, detalhes_pagamento')
+                    .eq('terreiro_id', idTerreiroGlobal).eq('status', 'aprovado');
+                const idsComprovantes = [...new Set(pgtosMes.map(p => p.comprovante_id).filter(Boolean))];
+                const comprovantesPorId = new Map();
+                for (let inicio = 0; inicio < idsComprovantes.length; inicio += 100) {
+                    const { data, error } = await consultarAprovados().in('id', idsComprovantes.slice(inicio, inicio + 100));
+                    if (error) throw error;
+                    for (const comp of data || []) comprovantesPorId.set(comp.id, comp);
+                }
+                let comprovantesLegados = [];
+                if (pgtosMes.some(p => !p.comprovante_id)) {
+                    const { data, error } = await consultarAprovados()
+                        .order('data_analise', { ascending: false, nullsFirst: false }).order('id');
+                    if (error) throw error;
+                    comprovantesLegados = data || [];
+                }
 
                 const { data: todosMedAuth } = await supabaseClient
                     .from('mediuns')
@@ -3426,17 +3487,14 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     const med = mediuns.find(m => m.id === pg.medium_id);
                     if (!med) return;
 
-                    const ehIsento = med.isento_mensalidade === true || pg.isento === true;
-                    if (ehIsento) return; // Ignora isentos no relatório de arrecadação
-
                     const valorBase = valorPorGrau[med.grau] || 0;
                     somaReceitaMes += valorBase;
 
                     // Procura se este mês/ano deste médium veio de algum comprovante aprovado
-                    let compAssociado = null;
-                    let outrosNoMesmoPix = [];
+                    let compAssociado = comprovantesPorId.get(pg.comprovante_id) || null;
+                    let outrosNoMesmoPix = (compAssociado?.detalhes_pagamento || []).map(d => d.medium_nome).filter(Boolean);
 
-                    (comprovantesAprovados || []).forEach(c => {
+                    (pg.comprovante_id ? [] : comprovantesLegados).forEach(c => {
                         if (Array.isArray(c.detalhes_pagamento)) {
                             const achou = c.detalhes_pagamento.find(d => Number(d.medium_id) === Number(med.id) && Number(d.ano) === Number(anoBusca) && Array.isArray(d.meses) && d.meses.includes(mesNumero));
                             if (achou && (!compAssociado ||
@@ -7695,8 +7753,15 @@ window.addEventListener('DOMContentLoaded', () => {
         const r = linha.repasse;
         if (r) {
             detalhes.push('Repasse '+(estadosRepasse[r.status] || r.status)+': '+moedaDoacoes.format(Number(r.valor)));
-            if (r.id) detalhes.push('Transferência: '+r.id);
-            if (r.atualizado_em) detalhes.push('Atualizado em '+formatarDataFinanceiro(r.atualizado_em));
+            if (r.manual?.end_to_end) {
+                detalhes.push('Pix manual (End-to-End): ' + r.manual.end_to_end);
+                if (/^\d{4}-\d{2}-\d{2}$/.test(r.manual.data_efetiva || '')) {
+                    detalhes.push('Efetuado em ' + r.manual.data_efetiva.split('-').reverse().join('/'));
+                }
+            } else {
+                if (r.id) detalhes.push('Transferência: '+r.id);
+                if (r.atualizado_em) detalhes.push('Atualizado em '+formatarDataFinanceiro(r.atualizado_em));
+            }
         } else if (linha.pix) detalhes.push('Repasse sem registro');
         return detalhes.join('\n');
     }
