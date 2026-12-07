@@ -2699,7 +2699,98 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             const botao = repasse.pode_tentar && idRepasseValido(comprovanteId) && idRepasseValido(repasse.transfer_id)
                 ? `<button type="button" data-novo-repasse="${comprovanteId}" data-repasse-anterior="${repasse.transfer_id}" class="mt-1 rounded-lg border border-blue-300 px-2.5 py-1.5 text-xs font-bold text-blue-800 hover:bg-blue-50">Tentar repasse novamente</button>`
                 : '';
-            return `<div class="mt-1 whitespace-normal text-[11px] ${cor}"><strong>Repasse ${rotulo}${repasse.manual ? ' via Pix manual' : ''}</strong>${motivo}${botao}</div>`;
+            return `<div class="mt-1 whitespace-normal text-[11px] ${cor}"><strong>Repasse ${rotulo}${repasse.manual ? ' via Pix manual' : ''}</strong>${motivo}${botao}
+                <button type="button" data-detalhes-repasse="${comprovanteId}" class="mt-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs font-bold text-gray-700 hover:bg-gray-100">Detalhes do Pix</button></div>`;
+        }
+
+        function exibirDetalhesRepasse(dados, campos, link, aviso) {
+            const adicionar = (rotulo, valor, podeCopiar = false) => {
+                if (valor == null || valor === '') return;
+                const linha = document.createElement('div');
+                linha.className = 'py-2.5 flex items-start justify-between gap-3';
+                const titulo = document.createElement('dt');
+                titulo.className = 'text-sm font-semibold text-gray-800 shrink-0';
+                titulo.textContent = rotulo;
+                const conteudo = document.createElement('dd');
+                conteudo.className = 'min-w-0 break-all text-right text-sm text-gray-700';
+                conteudo.textContent = valor;
+                if (podeCopiar && navigator.clipboard?.writeText) {
+                    const copiar = document.createElement('button');
+                    copiar.type = 'button';
+                    copiar.className = 'block ml-auto mt-1 text-xs font-bold text-blue-800 hover:underline';
+                    copiar.textContent = 'Copiar ID';
+                    copiar.setAttribute('aria-label', 'Copiar ' + rotulo);
+                    copiar.addEventListener('click', async () => {
+                        try {
+                            await navigator.clipboard.writeText(String(valor));
+                            aviso.textContent = 'ID copiado.';
+                        } catch {
+                            aviso.textContent = 'Selecione o ID para copiar.';
+                        }
+                    });
+                    conteudo.append(copiar);
+                }
+                linha.append(titulo, conteudo);
+                campos.append(linha);
+            };
+            const moeda = valor => valor == null ? null : Number(valor).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
+            adicionar('Mensalidade', moeda(dados.mensalidade));
+            adicionar('Total cobrado', moeda(dados.cobrado));
+            adicionar('Tarifa na cobrança', moeda(dados.tarifa));
+            adicionar('Pagamento confirmado', window.formatarDataHoraBR(dados.validado_em, true));
+            adicionar('ID da cobrança', dados.cobranca_id, true);
+            adicionar('Repasse', (rotulosRepasseMensalidade[dados.repasse_status] || 'A conferir') +
+                (dados.pix_manual_id ? ' via Pix manual' : ''));
+            adicionar('Valor do repasse', moeda(dados.repasse_valor));
+            if (dados.pix_manual_id) {
+                const dataPix = /^\d{4}-\d{2}-\d{2}$/.test(dados.pix_manual_data || '')
+                    ? dados.pix_manual_data.split('-').reverse().join('/') : null;
+                adicionar('Pix efetuado em', dataPix);
+                adicionar('ID End-to-End', dados.pix_manual_id, true);
+            } else {
+                adicionar('Repasse atualizado em', window.formatarDataHoraBR(dados.repasse_atualizado_em, true));
+                adicionar('ID da transferência', dados.transferencia_id, true);
+            }
+            adicionar('ID da tentativa anterior', dados.transferencia_anterior_id, true);
+            try {
+                const url = new URL(dados.cobranca_url);
+                if (url.protocol === 'https:' && /^(?:[a-z0-9-]+\.)*asaas\.com$/i.test(url.hostname) &&
+                    !url.username && !url.password) {
+                    link.href = url.href;
+                    link.classList.remove('hidden');
+                }
+            } catch {
+                // Cobranças antigas podem não ter URL registrada.
+            }
+        }
+
+        let pedidoDetalhesRepasse = 0;
+        async function abrirDetalhesRepasse(comprovanteId) {
+            if (!idRepasseValido(comprovanteId) || !idTerreiroGlobal) return;
+            const dialogo = document.getElementById('dialogDetalhesRepasse');
+            const campos = document.getElementById('camposDetalhesRepasse');
+            const link = document.getElementById('abrirCobrancaDetalhesRepasse');
+            const aviso = document.getElementById('avisoDetalhesRepasse');
+            if (!dialogo || !campos || !link || !aviso) return;
+            const terreiro = idTerreiroGlobal;
+            const pedido = ++pedidoDetalhesRepasse;
+            const vigente = () => dialogo.open && pedido === pedidoDetalhesRepasse && terreiro === idTerreiroGlobal;
+            campos.replaceChildren();
+            link.classList.add('hidden');
+            link.removeAttribute('href');
+            aviso.textContent = 'Consultando o Pix…';
+            if (!dialogo.open) dialogo.showModal();
+            try {
+                const {data,error} = await supabaseClient.rpc('detalhar_repasse_mensalidade', {
+                    p_terreiro:terreiro,p_comprovante:comprovanteId
+                });
+                if (error || !data) throw new Error('Detalhes indisponíveis.');
+                if (!vigente()) return;
+                aviso.textContent = '';
+                exibirDetalhesRepasse(data,campos,link,aviso);
+            } catch {
+                if (vigente()) aviso.textContent = 'Não foi possível carregar os detalhes deste Pix.';
+            }
         }
 
         async function consultarRepassesDasValidacoes(terreiro, ids) {
@@ -2731,6 +2822,11 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
         }
 
         document.getElementById('tabelaComprovantesHistorico')?.addEventListener('click', async e => {
+            const detalhes = e.target.closest('[data-detalhes-repasse]');
+            if (detalhes) {
+                await abrirDetalhesRepasse(detalhes.dataset.detalhesRepasse);
+                return;
+            }
             const botao = e.target.closest('[data-novo-repasse]');
             if (!botao || enviandoNovoRepasse || !idTerreiroGlobal) return;
             const terreiro = idTerreiroGlobal;
