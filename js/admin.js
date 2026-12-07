@@ -2670,6 +2670,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
         let limiteHistoricoValidacoes = tamanhoPaginaValidacoes;
         let terreiroHistoricoValidacoes = null;
         let pedidoHistoricoValidacoes = 0;
+        let enviandoNovoRepasse = false;
+        let acompanhamentoRepasse = 0;
         const botaoMaisValidacoes = document.getElementById('carregarMaisValidacoes');
         const botaoAtualizarValidacoes = document.getElementById('atualizarHistoricoValidacoes');
         botaoAtualizarValidacoes?.addEventListener('click', () => carregarHistoricoComprovantes());
@@ -2679,6 +2681,87 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             const instante = typeof valor === 'number' ? valor : Date.parse(valor);
             return instante > 0 && Number.isFinite(new Date(instante).getTime()) ? instante : 0;
         };
+
+        const rotulosRepasseMensalidade = {
+            reservado: 'Solicitando Pix', solicitado: 'Em processamento', processando: 'Em processamento',
+            bloqueado: 'Em análise no Asaas', conciliacao: 'Conferir no Asaas',
+            concluido: 'Efetuado', falhou: 'Falhou', cancelado: 'Cancelado'
+        };
+        const htmlRepasseSeguro = valor => String(valor ?? '').replace(/[&<>"']/g, c =>
+            ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        const idRepasseValido = valor => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(valor || '');
+
+        function renderizarSituacaoRepasse(repasse, comprovanteId) {
+            if (!repasse) return '';
+            const rotulo = rotulosRepasseMensalidade[repasse.status] || 'A conferir';
+            const cor = repasse.status === 'falhou' ? 'text-red-700' : repasse.status === 'concluido' ? 'text-green-700' : 'text-gray-600';
+            const motivo = repasse.erro ? `<span class="block text-gray-600">${htmlRepasseSeguro(repasse.erro)}</span>` : '';
+            const botao = repasse.pode_tentar && idRepasseValido(comprovanteId) && idRepasseValido(repasse.transfer_id)
+                ? `<button type="button" data-novo-repasse="${comprovanteId}" data-repasse-anterior="${repasse.transfer_id}" class="mt-1 rounded-lg border border-blue-300 px-2.5 py-1.5 text-xs font-bold text-blue-800 hover:bg-blue-50">Tentar repasse novamente</button>`
+                : '';
+            return `<div class="mt-1 whitespace-normal text-[11px] ${cor}"><strong>Repasse ${rotulo}${repasse.manual ? ' via Pix manual' : ''}</strong>${motivo}${botao}</div>`;
+        }
+
+        async function consultarRepassesDasValidacoes(terreiro, ids) {
+            const mapa = new Map();
+            for (let inicio = 0; inicio < ids.length; inicio += 100) {
+                const {data,error} = await supabaseClient.rpc('listar_repasses_mensalidade', {
+                    p_terreiro:terreiro, p_comprovantes:ids.slice(inicio,inicio + 100)
+                });
+                if (error) throw error;
+                for (const repasse of data || []) mapa.set(repasse.comprovante_id, repasse);
+            }
+            return mapa;
+        }
+
+        async function acompanharNovoRepasse(terreiro, id) {
+            const pedido = ++acompanhamentoRepasse;
+            for (let vez = 0; vez < 12; vez++) {
+                await new Promise(resolve => setTimeout(resolve, 5000));
+                if (pedido !== acompanhamentoRepasse || terreiro !== idTerreiroGlobal ||
+                    document.getElementById('secComprovantes')?.classList.contains('hidden')) return;
+                try {
+                    const repasse = (await consultarRepassesDasValidacoes(terreiro, [id])).get(id);
+                    await carregarHistoricoComprovantes();
+                    if (!repasse || !['reservado','solicitado','processando'].includes(repasse.status)) return;
+                } catch {
+                    return;
+                }
+            }
+        }
+
+        document.getElementById('tabelaComprovantesHistorico')?.addEventListener('click', async e => {
+            const botao = e.target.closest('[data-novo-repasse]');
+            if (!botao || enviandoNovoRepasse || !idTerreiroGlobal) return;
+            const terreiro = idTerreiroGlobal;
+            const id = botao.dataset.novoRepasse;
+            enviandoNovoRepasse = true;
+            botao.disabled = true;
+            let mensagem = '';
+            try {
+                const {data,error} = await supabaseClient.functions.invoke('asaas-webhook', {body:{
+                    acao:'tentar_repasse_mensalidade',terreiro_id:terreiro,comprovante_id:id,
+                    transfer_id_anterior:botao.dataset.repasseAnterior
+                }});
+                if (error) {
+                    const resposta = await error.context?.json?.().catch(() => null);
+                    throw new Error(resposta?.error || 'Confira o estado do repasse antes de enviar outro Pix.');
+                }
+                if (!data?.status) throw new Error('O Asaas ainda precisa confirmar o estado do envio.');
+                mensagem = data.mensagem || 'Repasse ' + (rotulosRepasseMensalidade[data.status] || 'a conferir') + '.';
+                if (['reservado','solicitado','processando'].includes(data.status)) void acompanharNovoRepasse(terreiro,id);
+            } catch (erro) {
+                mensagem = erro.message || 'Não foi possível acompanhar a transferência.';
+            } finally {
+                if (terreiro === idTerreiroGlobal) {
+                    await carregarHistoricoComprovantes();
+                    const aviso = document.getElementById('mensagemHistoricoValidacoes');
+                    if (aviso && terreiro === idTerreiroGlobal) aviso.textContent = mensagem;
+                }
+                botao.disabled = false;
+                enviandoNovoRepasse = false;
+            }
+        });
 
         function valorMensalidadesSemTarifa(detalhes) {
             if (!Array.isArray(detalhes) || !detalhes.length) return null;
@@ -2779,6 +2862,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                         valor: valorMensalidade ?? comp.valor_total,
                         somenteValorCobrado: ehAsaas && valorMensalidade === null,
                         idPixManual: !ehAsaas && comp.status === 'aprovado' && /^[0-9a-f-]{36}$/i.test(comp.id) ? comp.id : null,
+                        idRepasse: ehAsaas && comp.status === 'aprovado' && idRepasseValido(comp.id) ? comp.id : null,
                         status: comp.status,
                         comprovanteUrl: comp.url_comprovante && String(comp.url_comprovante).startsWith('http') ? comp.url_comprovante : null,
                         ordemValidacao,
@@ -2837,9 +2921,18 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 });
 
                 const finalHistorico = historicoMisto.slice(0, limite);
+                const idsRepasse = finalHistorico.map(item => item.idRepasse).filter(Boolean);
+                let repasses = new Map();
+                let erroRepasses = false;
+                try {
+                    repasses = await consultarRepassesDasValidacoes(terreiro, idsRepasse);
+                } catch {
+                    erroRepasses = true;
+                }
+                if (!vigente()) return;
                 limiteHistoricoValidacoes = limite;
                 botaoMaisValidacoes?.classList.toggle('hidden', historicoMisto.length <= limite);
-                if (mensagem) mensagem.textContent = '';
+                if (mensagem) mensagem.textContent = erroRepasses ? 'Não foi possível consultar os repasses das mensalidades.' : '';
 
                 if (finalHistorico.length === 0) {
                     tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-gray-500 text-xs">Nenhum histórico recente de validação.</td></tr>';
@@ -2892,6 +2985,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                             <td class="block md:table-cell md:p-3 text-right md:text-center whitespace-nowrap mt-1 md:mt-0">
                                 <span class="hidden md:inline-block">${statusBadge}</span>
                                 ${btnVerAnexo}
+                                ${renderizarSituacaoRepasse(repasses.get(item.idRepasse),item.idRepasse)}
                             </td>
                         </tr>
                     `;
