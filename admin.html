@@ -1301,10 +1301,13 @@
                         <div class="p-4 border-b border-gray-100 bg-gray-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             <div>
                                 <h3 class="font-black text-gray-800 text-sm flex items-center gap-2">
-                                    <i class="fas fa-history text-tema-primaria"></i> Últimas Validações (Ordem de Conferência)
+                                    <i class="fas fa-history text-tema-primaria"></i> Histórico de Validações
                                 </h3>
                                 <p class="text-[11px] text-gray-500">Exibe da validação mais recente para a mais antiga com detalhamento de meses, dependentes e números de rifa.</p>
                             </div>
+                            <button id="atualizarHistoricoValidacoes" type="button" class="self-start px-3 py-2 rounded-lg border border-gray-300 text-xs font-bold text-gray-800 hover:bg-gray-100 disabled:opacity-50">
+                                Atualizar histórico
+                            </button>
                         </div>
                         <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
                             <table id="quadroHistoricoValidacoes" class="w-full text-left border-collapse">
@@ -1321,6 +1324,12 @@
                                     <tr><td colspan="5" class="p-4 text-center text-gray-500">Nenhum histórico recente.</td></tr>
                                 </tbody>
                             </table>
+                        </div>
+                        <div class="px-4 text-center">
+                            <p id="mensagemHistoricoValidacoes" class="text-xs text-gray-600" role="status"></p>
+                            <button id="carregarMaisValidacoes" type="button" class="hidden my-3 px-4 py-2 rounded-lg border border-gray-300 text-sm font-bold text-gray-800 hover:bg-gray-100 disabled:opacity-50">
+                                Mostrar validações anteriores
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -3101,7 +3110,7 @@
         </div>
     
      <script src="js/supabase.js"></script>
-     <script src="js/admin.js?v=quadro-mediuns-ordenado-20261204"></script>
+     <script src="js/admin.js?v=validacoes-historico-atualizar-20261207"></script>
      <script src="js/guias.js"></script>
      <script src="js/ia.js"></script>
      <script src="js/livro_curimba.js?v=brasilia-20261130"></script>
