@@ -3331,6 +3331,23 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             window.comprovanteRifaItemAtual = null;
         };
 
+        function valorMensalidadeRelatorio(medium, ano, mes, valoresPorGrau, vigencias, comprovante) {
+            const detalhes = Array.isArray(comprovante?.detalhes_pagamento) ? comprovante.detalhes_pagamento : [];
+            const registro = detalhes.find(d => Number(d?.medium_id) === Number(medium.id) &&
+                Number(d.ano) === Number(ano) && Array.isArray(d.meses) && d.meses.map(Number).includes(mes));
+            const valores = registro?.valores_por_mes;
+            const valorGravado = Number(valores?.[mes]);
+            if (valorGravado > 0 && Number.isFinite(valorGravado)) return valorGravado;
+            if (registro && Number(registro.subtotal) > 0 && Number.isFinite(Number(registro.subtotal))) {
+                return Math.round(Number(registro.subtotal) * 100 / registro.meses.length) / 100;
+            }
+            const base = valoresPorGrau[medium.grau] || 0;
+            if (base <= 0) return base;
+            const competencia = ano + '-' + String(mes).padStart(2, '0') + '-01';
+            const regra = vigencias.find(v => v.vigencia <= competencia);
+            return regra ? Number(regra.valor) : base;
+        }
+
         async function carregarFinanceiro(ano) {
             if(!idTerreiroGlobal) return;
             const anoBusca = ano || parseInt(document.getElementById('selectAnoFinanceiro').value);
@@ -3449,9 +3466,22 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 }
             }
 
-            const { data: configs } = await supabaseClient.from('config_mensalidades')
-                .select('grau, valor')
-                .eq('terreiro_id', idTerreiroGlobal);
+            const [{ data: configs, error: erroConfig }, { data: vigencias, error: erroVigencias }] = await Promise.all([
+                supabaseClient.from('config_mensalidades').select('grau, valor').eq('terreiro_id', idTerreiroGlobal),
+                supabaseClient.rpc('listar_vigencias_mensalidade', {p_terreiro:idTerreiroGlobal})
+            ]);
+            if (erroConfig || erroVigencias) throw erroConfig || erroVigencias;
+
+            const comprovantesPorId = new Map();
+            const idsComprovantes = [...new Set(pgtos.filter(p => p.pago).map(p => p.comprovante_id).filter(Boolean))];
+            for (let inicio = 0; inicio < idsComprovantes.length; inicio += 100) {
+                const {data,error} = await supabaseClient.from('comprovantes_mensalidade')
+                    .select('id, data_analise, data_envio, url_comprovante, status, enviado_por, valor_total, detalhes_pagamento')
+                    .eq('terreiro_id', idTerreiroGlobal).eq('status', 'aprovado')
+                    .in('id', idsComprovantes.slice(inicio, inicio + 100));
+                if (error) throw error;
+                for (const comp of data || []) comprovantesPorId.set(comp.id, comp);
+            }
                 
             const valorPorGrau = {};
             if (configs) configs.forEach(c => valorPorGrau[c.grau] = parseFloat(c.valor) || 0);
@@ -3487,7 +3517,8 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
 
                     if (!isAntesDoIngresso && !isIsento) {
                         if (pago) {
-                            statsMeses[i-1].arrecadado += valorPorGrau[m.grau] || 0;
+                            statsMeses[i-1].arrecadado += valorMensalidadeRelatorio(m, anoBusca, i,
+                                valorPorGrau, vigencias || [], comprovantesPorId.get(pgto.comprovante_id));
                         }
                         if (!ehInativo || pago) {
                             statsMeses[i-1].totalMediuns++;
@@ -3568,7 +3599,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
             
             if(dashboard) {
                 dashboard.innerHTML = '';
-                window.dadosAuditoriaMensalCache = { anoBusca, mediuns, pgtos, valorPorGrau };
+                window.dadosAuditoriaMensalCache = { anoBusca, mediuns, pgtos, valorPorGrau, vigencias, comprovantesPorId };
                 
                 const nomesMeses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
                 
@@ -3649,13 +3680,7 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                 const consultarAprovados = () => supabaseClient.from('comprovantes_mensalidade')
                     .select('id, data_analise, data_envio, url_comprovante, status, enviado_por, valor_total, detalhes_pagamento')
                     .eq('terreiro_id', idTerreiroGlobal).eq('status', 'aprovado');
-                const idsComprovantes = [...new Set(pgtosMes.map(p => p.comprovante_id).filter(Boolean))];
-                const comprovantesPorId = new Map();
-                for (let inicio = 0; inicio < idsComprovantes.length; inicio += 100) {
-                    const { data, error } = await consultarAprovados().in('id', idsComprovantes.slice(inicio, inicio + 100));
-                    if (error) throw error;
-                    for (const comp of data || []) comprovantesPorId.set(comp.id, comp);
-                }
+                const comprovantesPorId = cache.comprovantesPorId || new Map();
                 let comprovantesLegados = [];
                 if (pgtosMes.some(p => !p.comprovante_id)) {
                     const { data, error } = await consultarAprovados()
@@ -3690,9 +3715,6 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                     const med = mediuns.find(m => m.id === pg.medium_id);
                     if (!med) return;
 
-                    const valorBase = valorPorGrau[med.grau] || 0;
-                    somaReceitaMes += valorBase;
-
                     // Procura se este mês/ano deste médium veio de algum comprovante aprovado
                     let compAssociado = comprovantesPorId.get(pg.comprovante_id) || null;
                     let outrosNoMesmoPix = (compAssociado?.detalhes_pagamento || []).map(d => d.medium_nome).filter(Boolean);
@@ -3707,6 +3729,10 @@ document.getElementById('totalMediunsInativos').textContent = totalInativos ?? 0
                             }
                         }
                     });
+
+                    const valorBase = valorMensalidadeRelatorio(med, anoBusca, mesNumero, valorPorGrau,
+                        cache.vigencias || [], compAssociado);
+                    somaReceitaMes += valorBase;
 
                     let dataPgtoStr = '-';
                     let origemData = '';
