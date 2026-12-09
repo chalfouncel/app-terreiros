@@ -70,6 +70,17 @@ function selecionarMesMensalidade(item, ano, mes, selecionado) {
     if (selecionado) meses.add(mes); else meses.delete(mes);
     item.mesesPorAno[ano] = [...meses].sort((a,b) => a-b);
 }
+let vigenciasMensalidade = [];
+
+function valorMensalidadeNoMes(item, ano, mes) {
+    const base = Number(item.valorUnitario) || 0;
+    if (base <= 0 || item.isentoFixo) return 0;
+    if (item.valoresFixadosPorAno) return Number(item.valoresFixadosPorAno[ano]?.[mes] ?? base);
+    const competencia = ano + '-' + String(mes).padStart(2, '0') + '-01';
+    const regra = vigenciasMensalidade.find(v => v.vigencia <= competencia);
+    return regra ? Number(regra.valor) : base;
+}
+
 function detalhesCarrinhoMensalidade(carrinho) {
     return carrinho.flatMap(item => Object.entries(item.mesesPorAno || {})
         .sort(([a],[b]) => Number(a)-Number(b))
@@ -77,7 +88,8 @@ function detalhesCarrinhoMensalidade(carrinho) {
         .map(([ano,meses]) => ({
             medium_id: item.mediumId, medium_nome: item.mediumNome,
             ano: Number(ano), meses: [...meses],
-            subtotal: Number((meses.length * item.valorUnitario).toFixed(2))
+            subtotal: meses.reduce((total, mes) =>
+                total + Math.round(valorMensalidadeNoMes(item, Number(ano), mes) * 100), 0) / 100
         })));
 }
 function resumoMesesMensalidade(item) {
@@ -2016,6 +2028,11 @@ const { data: terreiros } = await supabaseClient
                 .eq('id',idTerreiroGlobal).single();
             if (erroConfig || !configMensalidade) throw new Error(erroConfig?.message || 'Configuração não encontrada.');
             terreiroConfigMensalidade = {...terreiroConfigMensalidade,...configMensalidade};
+            const {data:vigencias,error:erroVigencias} = await supabaseClient.rpc('listar_vigencias_mensalidade', {
+                p_terreiro:idTerreiroGlobal
+            });
+            if (erroVigencias) throw new Error('Não foi possível confirmar os valores das mensalidades.');
+            vigenciasMensalidade = vigencias || [];
         } catch (err) {
             alert('Não foi possível carregar as opções de mensalidade: '+err.message);
             return;
@@ -2205,7 +2222,7 @@ const { data: terreiros } = await supabaseClient
                         <label class="border rounded-lg p-2 text-center text-xs font-bold flex flex-col justify-between cursor-pointer transition select-none ${selecionado ? 'bg-tema-secundaria text-white border-tema-secundaria shadow-sm' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}">
                             <span>${nomesMeses[m]}</span>
                             <input type="checkbox" value="${m}" data-ano="${anoSelecionado}" data-carrinho-index="${indexCarrinho}" class="chk-mes-carrinho hidden" ${selecionado ? 'checked' : ''}>
-                            <span class="text-[9px] font-normal ${selecionado ? 'text-white/90' : 'text-gray-400'}">R$ ${itemCarrinho.valorUnitario.toFixed(2)}</span>
+                            <span class="text-[9px] font-normal ${selecionado ? 'text-white/90' : 'text-gray-400'}">R$ ${valorMensalidadeNoMes(itemCarrinho, anoSelecionado, m).toFixed(2)}</span>
                         </label>
                     `;
                 }
@@ -2222,7 +2239,7 @@ const { data: terreiros } = await supabaseClient
                     <div class="flex justify-between items-center mb-2">
                         <div>
                             <p class="font-bold text-gray-800 text-sm">${itemCarrinho.mediumNome}</p>
-                            <p class="text-[10px] text-gray-500 uppercase">Grau: ${itemCarrinho.grau} | Valor: R$ ${itemCarrinho.valorUnitario.toFixed(2)}/mês</p>
+                            <p class="text-[10px] text-gray-500 uppercase">Grau: ${itemCarrinho.grau}</p>
                         </div>
                         ${btnRemoverHtml}
                     </div>
@@ -2262,10 +2279,9 @@ const { data: terreiros } = await supabaseClient
         let totalGeral = 0;
         let totalMesesSelecionados = 0;
 
-        carrinhoMensalidadesState.forEach(item => {
-            const qtd = Object.values(item.mesesPorAno || {}).reduce((soma, meses) => soma + meses.length, 0);
-            totalMesesSelecionados += qtd;
-            totalGeral += qtd * item.valorUnitario;
+        detalhesCarrinhoMensalidade(carrinhoMensalidadesState).forEach(item => {
+            totalMesesSelecionados += item.meses.length;
+            totalGeral += item.subtotal;
         });
 
         if (totalMesesSelecionados > 0) {
@@ -4578,7 +4594,8 @@ window.retomarMensalidadeAsaas = async (id) => {
     const comp = cobrancasMensalidadesPendentes.get(id);
     if (!comp || !Array.isArray(comp.detalhes_pagamento)) return;
     const itens = comp.detalhes_pagamento.map(d => ({mediumId:d.medium_id,mediumNome:d.medium_nome,
-        mesesPorAno:{[d.ano]:[...d.meses]},valorUnitario:Number(d.subtotal) / d.meses.length}));
+        mesesPorAno:{[d.ano]:[...d.meses]},valorUnitario:Number(d.subtotal) / d.meses.length,
+        valoresFixadosPorAno:{[d.ano]:d.valores_por_mes || {}}}));
     const principal = comp.detalhes_pagamento.reduce((s,d) => s + Number(d.subtotal), 0);
     await chamarEdgeFunctionAsaas(principal,itens,id);
 };
